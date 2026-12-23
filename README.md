@@ -1,0 +1,44 @@
+# 건설폐기물 스마트 배차 데모
+
+배출자, 기사, 관리자 사이의 실시간 상태 연동을 보여 주는 시연용 웹이다. 화면과 데이터는 모두 가상이다.
+
+## 실행
+
+Node.js 22.13 이상이 필요하다.
+
+```
+npm install
+npm run dev
+```
+
+- 서비스 웹: http://localhost:3000
+- 관리자: http://localhost:3000/admin
+- 시연 보드: http://localhost:3000/demo
+
+데이터는 `.data/`에 저장된다. 처음부터 다시 시작하려면 서버를 끄고 이 폴더를 지운다. 서버는 한 번에 하나만 켤 수 있다. 두 번째 서버는 `DataDirInUseError`로 거부된다.
+
+시연 모드를 끄려면 환경 변수 `DEMO_MODE=off`로 실행한다. 계정 선택, 시연 보드, 데모 API가 모두 막힌다.
+
+## 검증
+
+| 명령 | 내용 |
+|---|---|
+| `npm run verify` | 타입 검사, 린트, 단위·통합 시험, 비식별 검사 |
+| `npm run verify:pg` | 서버형 PostgreSQL 시험. `TEST_DATABASE_URL`이 필요하다 |
+| `npm run build && npm run e2e` | 브라우저 시험. 처음 한 번 `npx playwright install chromium`이 필요하다 |
+| `npm run check:runtime` | 서버 재시작과 강제 종료 시험. 먼저 `npm run build`를 실행한다 |
+
+서버형 PostgreSQL은 Docker로 준비할 수 있다. 시험은 임시 DB를 만들고 끝나면 지운다.
+
+```
+docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=wdd postgres:16
+TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify:pg
+```
+
+비식별 검사의 금지어는 `.privacy-denylist.txt`에 한 줄에 하나씩 적는다. 이 파일은 저장소에 올라가지 않는다.
+
+## 문서
+
+- `docs/00_proposal.md`: 설계안
+- `docs/01_milestones.md`: 단계별 계획
+- `docs/02_m0_results.md`: M0 기술 검증 결과

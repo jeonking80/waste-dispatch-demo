@@ -1,0 +1,89 @@
+// 실제 서버 프로세스로 PGlite의 수명을 확인한다: 코드 자동 반영, 강제 종료 뒤 재시작, 동시 열기 거부.
+// 사용법: node scripts/check-runtime.mjs dev|start   (start는 next build를 먼저 실행해야 한다)
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const mode = process.argv[2];
+assert(mode === "dev" || mode === "start", "dev 또는 start를 지정하세요.");
+const HMR_FILE = "src/server/db/index.ts";
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "wdd-runtime-"));
+const basePort = mode === "dev" ? 3220 : 3230;
+const running = new Set();
+
+async function start(command, port, { dataDir = path.join(root, "data") } = {}) {
+  const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", command, "-p", String(port)], {
+    env: { ...process.env, WDD_DATA_DIR: dataDir },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true, // 자식 프로세스까지 한 번에 종료하기 위해 묶는다.
+  });
+  let log = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (log += chunk));
+  const server = {
+    url: (p) => `http://localhost:${port}${p}`,
+    log: () => log,
+    stats: async () => (await fetch(server.url("/api/demo/stats"))).json(),
+    ping: async () => assert.equal((await fetch(server.url("/api/demo/ping"), { method: "POST" })).status, 200),
+    async kill() {
+      if (!running.delete(server)) return;
+      process.kill(-child.pid, "SIGKILL");
+      if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    },
+  };
+  running.add(server);
+  for (let i = 0; i < 150; i++) {
+    if (child.exitCode !== null) throw new Error(`서버가 종료됨\n${log}`);
+    if (await fetch(server.url("/login")).then((r) => r.ok, () => false)) return server;
+    await sleep(200);
+  }
+  throw new Error(`서버가 켜지지 않음\n${log}`);
+}
+
+const original = fs.readFileSync(HMR_FILE, "utf8");
+try {
+  let server = await start(mode, basePort);
+  await Promise.all(Array.from({ length: 5 }, () => server.ping()));
+  assert.equal((await server.stats()).events, 5);
+
+  if (mode === "dev") {
+    // DB를 여는 파일 자체를 고쳐 다시 읽게 한다.
+    for (let i = 1; i <= 3; i++) {
+      fs.writeFileSync(HMR_FILE, original.replace("return store.__wddDbOpens ?? 0;", `return (store.__wddDbOpens ?? 0) + ${i * 100};`));
+      let opens = 0;
+      for (let t = 0; t < 50 && opens !== i * 100 + 1; t++) {
+        await sleep(100);
+        opens = (await server.stats()).dbOpens;
+      }
+      assert.equal(opens, i * 100 + 1, "코드가 반영되고 DB는 한 번만 열려 있어야 한다");
+      await server.ping();
+    }
+    fs.writeFileSync(HMR_FILE, original);
+    assert.equal((await server.stats()).events, 8);
+    console.log("통과: 코드를 3번 고쳐도 DB는 한 번만 열리고 데이터가 유지된다");
+  }
+
+  const before = (await server.stats()).events;
+  const second = await start("start", basePort + 1);
+  assert.equal((await fetch(second.url("/api/demo/stats"))).status, 500);
+  assert.match(second.log(), /DataDirInUseError/);
+  await server.ping();
+  assert.equal((await server.stats()).events, before + 1);
+  console.log("통과: 같은 폴더를 여는 두 번째 서버는 거부되고 첫 서버는 그대로 동작한다");
+
+  // 기록 직후 강제 종료를 되풀이한다.
+  for (let i = 1; i <= 2; i++) {
+    await server.ping();
+    await server.kill();
+    server = await start(mode, basePort);
+    assert.equal((await server.stats()).events, before + 1 + i);
+  }
+  console.log("통과: 강제 종료한 뒤에도 다시 켜지고 저장된 데이터가 남아 있다");
+} finally {
+  fs.writeFileSync(HMR_FILE, original);
+  await Promise.all([...running].map((s) => s.kill()));
+  fs.rmSync(root, { recursive: true, force: true });
+}
