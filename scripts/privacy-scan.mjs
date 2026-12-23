@@ -13,8 +13,9 @@ const RULES = [
   { name: "실제 주소", pattern: /[가-힣]+(?:시|도)\s+[가-힣]+(?:구|군|시)\s+[가-힣\d]+(?:로|길|동)\s*\d+/g },
   {
     name: "외부 주소",
-    pattern: /\bhttps?:\/\/([^\s/:"'`<>)]+)/gi,
-    allow: (match) => ALLOWED_HOSTS.has(match[1].toLowerCase()),
+    pattern: /\bhttps?:\/\/([^\s/?#"'`<>)]+)/gi,
+    // "아이디:비밀번호@호스트:포트"에서 호스트만 본다.
+    allow: (match) => ALLOWED_HOSTS.has(match[1].split("@").pop().split(":")[0].toLowerCase()),
   },
 ];
 

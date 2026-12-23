@@ -28,9 +28,10 @@ async function start(command, port, { dataDir = path.join(root, "data") } = {}) 
     log: () => log,
     stats: async () => (await fetch(server.url("/api/demo/stats"))).json(),
     ping: async () => assert.equal((await fetch(server.url("/api/demo/ping"), { method: "POST" })).status, 200),
+    killNow: () => process.kill(-child.pid, "SIGKILL"),
     async kill() {
       if (!running.delete(server)) return;
-      process.kill(-child.pid, "SIGKILL");
+      server.killNow();
       if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
     },
   };
@@ -44,6 +45,14 @@ async function start(command, port, { dataDir = path.join(root, "data") } = {}) 
 }
 
 const original = fs.readFileSync(HMR_FILE, "utf8");
+// 도중에 멈춰도 고친 파일과 켜 둔 서버를 남기지 않는다.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => {
+    fs.writeFileSync(HMR_FILE, original);
+    for (const server of running) server.killNow();
+    process.exit(1);
+  });
+}
 try {
   let server = await start(mode, basePort);
   await Promise.all(Array.from({ length: 5 }, () => server.ping()));

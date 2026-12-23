@@ -102,3 +102,24 @@ test("로그인은 칸과 서비스·관리자 사이에서 섞이지 않는다"
   // 없는 칸과 칸 안의 칸은 없는 주소다.
   for (const path of ["/pane/4/login", "/pane", "/pane/1/pane/2/login", "/pane/1/demo"]) expect(await status(path)).toBe(404);
 });
+
+test("계정을 바꾸면 이전 로그인은 쓸 수 없고, 로그인이 사라진 화면은 계정 선택으로 돌아간다", async ({ page }) => {
+  const panes = await openBoard(page);
+  const cookies = () => page.context().cookies("http://localhost:3210/pane/1");
+  const old = (await cookies()).find((c) => c.name === "wdd_service_p1")!.value;
+  await panes[0]!.getByRole("link", { name: "계정 선택" }).click();
+  await panes[0]!.getByRole("button", { name: "기사 01" }).click();
+  await expect(panes[0]!.getByTestId("account")).toHaveText("기사 01");
+  const me = await page.request.get("/pane/1/api/service/me", { headers: { cookie: `wdd_service_p1=${old}` } });
+  expect(me.status()).toBe(401);
+
+  await page.context().clearCookies();
+  const frame = page.frames().find((f) => f.url().includes("/pane/2"))!;
+  await frame.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await expect(panes[1]!.getByRole("heading", { name: "데모 계정 선택" })).toBeVisible();
+});

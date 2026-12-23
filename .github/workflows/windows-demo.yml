@@ -1,0 +1,31 @@
+name: Windows demo
+
+# 사용자 컴퓨터가 Windows일 때도 명령 하나로 켜지는지 확인한다. 관련 파일이 바뀔 때만 실행한다.
+on:
+  push:
+    paths:
+      - .github/workflows/windows-demo.yml
+      - scripts/local-demo.mjs
+      - package-lock.json
+      - src/server/db/**
+      - db/migrations/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: node scripts/local-demo.mjs start --no-open
+      - run: node scripts/local-demo.mjs status
+      # 다시 켜도 데이터 폴더와 잠금에 문제가 없는지 본다.
+      - run: node scripts/local-demo.mjs stop
+      - run: node scripts/local-demo.mjs start --no-open
+      - run: node scripts/local-demo.mjs stop
+      - run: npx vitest run --project default tests/integration/lock.test.ts

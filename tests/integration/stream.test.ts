@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { migrate } from "@/server/db/migrate";
 import { openPglite } from "@/server/db/pglite";
 import type { Db } from "@/server/db/types";
-import { listenerCount, mutate } from "@/server/events/bus";
+import { broadcastReset, listenerCount, mutate } from "@/server/events/bus";
 import { eventStream } from "@/server/events/stream";
 
 let db: Db;
@@ -22,14 +22,14 @@ function connect(init: { after?: string; lastEventId?: string } = {}) {
   const decoder = new TextDecoder();
   let buffer = "";
   /** 다음 알림 1건. 기다려도 오지 않으면 실패한다. */
-  async function next(): Promise<{ id: number; event: string; topic?: string }> {
+  async function next(): Promise<{ cursor: string; id: number; event: string; topic?: string }> {
     for (;;) {
       const end = buffer.indexOf("\n\n");
       if (end >= 0) {
         const block = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
         const field = (name: string) => block.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
-        if (field("event")) return { id: Number(field("id")), event: field("event")!, ...JSON.parse(field("data")!) };
+        if (field("event")) return { cursor: field("id")!, id: Number(field("id")!.split("-")[1]), event: field("event")!, ...JSON.parse(field("data")!) };
         continue;
       }
       const { value, done } = await reader.read();
@@ -50,7 +50,7 @@ test("연결이 끊긴 사이의 변경을 순서대로 한 번씩 받는다", a
 
   await change("b");
   await change("c");
-  for (const cursor of [{ lastEventId: String(seen.id) }, { after: String(seen.id) }]) {
+  for (const cursor of [{ lastEventId: seen.cursor }, { after: seen.cursor }]) {
     const again = connect(cursor);
     expect((await again.next()).event).toBe("ready");
     expect((await again.next()).topic).toBe("b");
@@ -64,11 +64,13 @@ test("연결이 끊긴 사이의 변경을 순서대로 한 번씩 받는다", a
 });
 
 test("놓친 변경을 조회하는 동안 생긴 변경도 빠지거나 겹치지 않는다", async () => {
-  const [row] = await db.query<{ n: number }>("SELECT max(id) AS n FROM events");
+  const before = connect();
+  const { cursor } = await before.next();
+  before.abort.abort();
   const topics = Array.from({ length: 30 }, (_, i) => `race-${i}`);
   await Promise.all(topics.slice(0, 10).map(change));
   const writes = topics.slice(10).map(change);
-  const stream = connect({ after: String(row!.n) });
+  const stream = connect({ after: cursor });
   expect((await stream.next()).event).toBe("ready");
   const got: { id: number; topic?: string }[] = [];
   while (got.length < topics.length) got.push(await stream.next());
@@ -78,9 +80,37 @@ test("놓친 변경을 조회하는 동안 생긴 변경도 빠지거나 겹치�
   stream.abort.abort();
 });
 
-test("데이터가 초기화돼 번호가 앞서 있으면 다시 불러오라고 알린다", async () => {
+async function rebuild() {
+  await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+  await migrate(db);
+}
+
+test("초기화하면 열린 화면에 알리고, 번호가 1부터 다시 시작해도 이어서 보낸다", async () => {
+  const stream = connect();
+  expect((await stream.next()).id).toBeGreaterThan(1);
+  await rebuild();
+  broadcastReset();
+  expect(await stream.next()).toMatchObject({ event: "reset", id: 0 });
+  await change("fresh");
+  expect(await stream.next()).toMatchObject({ event: "change", id: 1, topic: "fresh" });
+  stream.abort.abort();
+});
+
+test("끊긴 사이에 초기화되고 번호가 다시 앞질러도 초기화를 알아챈다", async () => {
+  await change("a");
+  const first = connect();
+  const { cursor, id } = await first.next();
+  first.abort.abort();
+  await rebuild();
+  for (let i = 0; i <= id; i++) await change("fresh");
+  const again = connect({ after: cursor });
+  expect((await again.next()).event).toBe("reset");
+  again.abort.abort();
+});
+
+test("알아볼 수 없는 위치를 보내면 새 연결로 다룬다", async () => {
   const stream = connect({ after: "999999" });
-  expect((await stream.next()).event).toBe("reset");
+  expect((await stream.next()).event).toBe("ready");
   stream.abort.abort();
 });
 

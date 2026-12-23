@@ -1,45 +1,71 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePaneUrl } from "./pane";
 import type { Scope } from "@/domain/accounts";
+import { coalesce } from "./coalesce";
+import { usePaneUrl } from "./pane";
+
+const RETRY_MS = 3000;
+const LOGIN_PATH: Record<Scope, string> = { service: "/login", admin: "/admin/login" };
 
 /**
- * 서버의 변경 알림을 받아 onChange를 부른다. 화면은 이때 최신 내용을 다시 조회한다.
+ * 서버의 변경 알림을 받아 refresh를 부른다. 화면은 이때 최신 내용을 다시 조회한다.
  *
  * 브라우저는 한 주소에 연결을 6개까지만 연다(HTTP/1.1). 보이지 않는 탭이 연결을 차지하지 않도록
- * 숨겨지면 끊고, 다시 보이면 마지막으로 받은 번호부터 이어서 받는다.
+ * 숨겨지면 끊고, 다시 보이면 마지막으로 받은 위치부터 이어서 받는다.
  */
-export function useChanges(scope: Scope, onChange: () => void): void {
-  const url = usePaneUrl()(`/api/${scope}/events`);
-  const callback = useRef(onChange);
+export function useChanges(scope: Scope, refresh: () => unknown): void {
+  const url = usePaneUrl();
+  const eventsUrl = url(`/api/${scope}/events`);
+  const meUrl = url(`/api/${scope}/me`);
+  const loginUrl = url(LOGIN_PATH[scope]);
+  const latest = useRef(refresh);
   useEffect(() => {
-    callback.current = onChange;
+    latest.current = refresh;
   });
 
   useEffect(() => {
     let source: EventSource | null = null;
-    let lastId = "";
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let cursor = "";
+    const run = coalesce(() => (stopped ? undefined : latest.current()));
 
     const receive = (event: MessageEvent) => {
-      lastId = event.lastEventId;
-      callback.current();
+      cursor = event.lastEventId;
+      void run();
     };
-    const sync = () => {
-      if (document.hidden) {
-        source?.close();
-        source = null;
-      } else if (!source) {
-        source = new EventSource(lastId ? `${url}?after=${lastId}` : url);
-        for (const type of ["ready", "change", "reset"]) source.addEventListener(type, receive);
-      }
-    };
-
-    sync();
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      document.removeEventListener("visibilitychange", sync);
+    const disconnect = () => {
+      clearTimeout(retry);
       source?.close();
+      source = null;
     };
-  }, [url]);
+    const connect = () => {
+      if (source || stopped || document.hidden) return;
+      const opened = new EventSource(cursor ? `${eventsUrl}?after=${cursor}` : eventsUrl);
+      source = opened;
+      for (const type of ["ready", "change", "reset"]) opened.addEventListener(type, receive);
+      // 잠깐 끊기면 브라우저가 다시 연결한다. 서버가 거부하면 포기하므로 직접 처리한다.
+      opened.onerror = () => {
+        if (opened.readyState !== EventSource.CLOSED || source !== opened) return;
+        source = null;
+        void recover();
+      };
+    };
+    const recover = async () => {
+      const status = await fetch(meUrl).then((r) => r.status, () => 0);
+      if (stopped) return;
+      if (status === 401) window.location.assign(loginUrl);
+      else retry = setTimeout(connect, RETRY_MS);
+    };
+    const onVisibility = () => (document.hidden ? disconnect() : connect());
+
+    connect();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      disconnect();
+    };
+  }, [eventsUrl, meUrl, loginUrl]);
 }

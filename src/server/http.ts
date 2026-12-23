@@ -14,7 +14,7 @@ export function demoOnly<A extends unknown[]>(handler: (...args: A) => Promise<R
 
 export const meHandler = (scope: Scope) => async () => {
   const account = await currentAccount(scope);
-  return account ? Response.json({ account }) : unauthorized();
+  return account ? Response.json({ account }, { headers: { "Cache-Control": "no-store" } }) : unauthorized();
 };
 
 export const eventsHandler = (scope: Scope) => async (request: Request) =>

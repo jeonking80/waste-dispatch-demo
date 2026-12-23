@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { migrate } from "@/server/db/migrate";
 import type { Db } from "@/server/db/types";
 import { mutate, subscribe } from "@/server/events/bus";
@@ -71,7 +71,7 @@ export function dbContract(name: string, open: () => Promise<Db>) {
 
     test("변경이 실패하면 기록도 되돌리고 알리지 않는다", async () => {
       const heard: string[] = [];
-      const stop = subscribe((e) => heard.push(e.topic));
+      const stop = subscribe((s) => s.type === "change" && heard.push(s.topic));
       const count = async () => (await db.query<{ n: number }>("SELECT count(*) AS n FROM events"))[0]!.n;
       const before = await count();
 
@@ -88,6 +88,22 @@ export function dbContract(name: string, open: () => Promise<Db>) {
       expect(await count()).toBe(before + 1);
       expect(heard).toEqual(["saved"]);
       stop();
+    });
+
+    test("한 화면의 실패가 저장이나 다른 화면에 영향을 주지 않는다", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const heard: string[] = [];
+      const stops = [
+        subscribe(() => {
+          throw new Error("끊긴 화면");
+        }),
+        subscribe((s) => s.type === "change" && heard.push(s.topic)),
+      ];
+      await expect(mutate(db, async (_tx, emit) => (await emit("isolated"), "저장됨"))).resolves.toBe("저장됨");
+      expect(heard).toEqual(["isolated"]);
+      expect(log).toHaveBeenCalledOnce();
+      stops.forEach((stop) => stop());
+      log.mockRestore();
     });
   });
 }

@@ -5,7 +5,9 @@ export interface ChangeEvent {
   topic: string;
 }
 
-type Listener = (event: ChangeEvent) => void;
+export type Signal = ({ type: "change" } & ChangeEvent) | { type: "reset" };
+
+type Listener = (signal: Signal) => void;
 
 const store = globalThis as typeof globalThis & { __wddListeners?: Set<Listener> };
 const listeners = (store.__wddListeners ??= new Set<Listener>());
@@ -17,6 +19,22 @@ export function subscribe(listener: Listener): () => void {
 
 export function listenerCount(): number {
   return listeners.size;
+}
+
+/** 한 화면의 문제가 다른 화면이나 이미 저장된 변경에 영향을 주지 않게 한다. */
+function broadcast(signal: Signal): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener(signal);
+    } catch (error) {
+      console.error("변경 알림 전달 실패", error);
+    }
+  }
+}
+
+/** 데이터를 초기화한 뒤 부른다. 열려 있는 화면이 모두 다시 불러온다. */
+export function broadcastReset(): void {
+  broadcast({ type: "reset" });
 }
 
 export type Emit = (topic: string, actor?: string) => Promise<void>;
@@ -36,6 +54,6 @@ export async function mutate<T>(db: Db, fn: (tx: Queryable, emit: Emit) => Promi
       saved.push(row!);
     }),
   );
-  for (const event of saved) for (const listener of [...listeners]) listener(event);
+  for (const event of saved) broadcast({ type: "change", ...event });
   return result;
 }

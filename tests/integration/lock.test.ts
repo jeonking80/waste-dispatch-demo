@@ -40,6 +40,8 @@ test("이 프로세스가 연 폴더를 다른 프로세스가 열 수 없다", 
   const unlock = lockDataDir(dir);
   expect((await otherProcess()).said).toBe("DataDirInUseError");
   expect(() => lockDataDir(dir)).toThrow(DataDirInUseError);
+  expect(() => lockDataDir(dir + path.sep)).toThrow(DataDirInUseError);
   unlock();
+  unlock(); // 두 번 풀어도 괜찮다.
   lockDataDir(dir)();
 });

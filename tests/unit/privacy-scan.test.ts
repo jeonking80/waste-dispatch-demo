@@ -12,11 +12,12 @@ test.each([
   ["사업자번호", ["123", "45", "67890"].join("-")],
   ["실제 주소", "가나시 다라구 " + "마바로 12"],
   ["외부 주소", "https:" + "//company.co.kr/path"],
+  ["외부 주소", "http:" + "//localhost:pass@10.0.0.1/path"],
 ])("%s 형식을 찾는다", (name, sample) => {
   expect(names(`앞 ${sample} 뒤`)).toContain(name);
 });
 
-test.each(["2026-12-23", "08:00-10:00", "DEMO-01", "http://localhost:3000/demo", "actions/checkout@v5", "@types/node", "#123-45"])(
+test.each(["2026-12-23", "08:00-10:00", "DEMO-01", "http://localhost:3000/demo", "http://localhost:포트/demo", "actions/checkout@v5", "@types/node", "#123-45"])(
   "%s 는 통과한다",
   (sample) => expect(names(sample)).toEqual([]),
 );

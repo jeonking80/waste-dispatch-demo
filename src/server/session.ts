@@ -22,13 +22,17 @@ export async function login(account: DemoAccount): Promise<void> {
   const pane = await currentPane();
   const token = randomBytes(32).toString("base64url");
   const db = await getDb();
+  const jar = await cookies();
+  // 계정을 바꾸면 이전 로그인은 더 쓸 수 없게 한다.
+  const previous = jar.get(cookieName(account.scope, pane))?.value;
+  if (previous) await db.query("DELETE FROM sessions WHERE token_hash = $1", [hash(previous)]);
   await db.query("INSERT INTO sessions (token_hash, scope, account_id, expires_at) VALUES ($1, $2, $3, $4)", [
     hash(token),
     account.scope,
     account.id,
     new Date(Date.now() + MAX_AGE_SECONDS * 1000),
   ]);
-  (await cookies()).set(cookieName(account.scope, pane), token, {
+  jar.set(cookieName(account.scope, pane), token, {
     httpOnly: true,
     sameSite: "lax",
     path: panePrefix(pane) || "/",
