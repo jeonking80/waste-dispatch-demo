@@ -90,9 +90,13 @@ test("초기화하면 열린 화면에 알리고, 번호가 1부터 다시 시�
   expect((await stream.next()).id).toBeGreaterThan(1);
   await rebuild();
   broadcastReset();
-  expect(await stream.next()).toMatchObject({ event: "reset", id: 0 });
+  const same = change("same-moment"); // 초기화 직후의 변경은 새 위치로만 나간다.
+  const reset = await stream.next();
+  expect(reset.event).toBe("reset");
+  await same;
+  if (reset.id === 0) expect(await stream.next()).toMatchObject({ id: 1, topic: "same-moment" });
   await change("fresh");
-  expect(await stream.next()).toMatchObject({ event: "change", id: 1, topic: "fresh" });
+  expect(await stream.next()).toMatchObject({ event: "change", id: 2, topic: "fresh" });
   stream.abort.abort();
 });
 

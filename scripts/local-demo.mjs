@@ -19,8 +19,12 @@ const tail = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split("\n"
 
 /** 켜 둔 서버. 실행할 때 준 값이 같아야 우리가 켠 서버로 본다. */
 async function current() {
-  if (!fs.existsSync(STATE)) return null;
-  const state = JSON.parse(fs.readFileSync(STATE, "utf8"));
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(STATE, "utf8"));
+  } catch {
+    return null; // 켠 적이 없거나 기록이 손상됨
+  }
   const stats = await fetch(`${state.origin}/api/demo/stats`, { signal: AbortSignal.timeout(60_000) }).then((r) => r.json(), () => null);
   return stats?.runId === state.runId ? state : null;
 }

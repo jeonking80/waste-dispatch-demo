@@ -16,7 +16,13 @@ export default async function DemoBoard() {
     <main className="grid gap-3 p-3 lg:grid-cols-[1fr_360px_1fr]">
       {FRAMES.map(({ pane, title, path }) => (
         <section key={pane}>
-          <h2 className="pb-1 text-sm font-semibold">{title}</h2>
+          <div className="flex items-baseline justify-between pb-1 text-sm">
+            <h2 className="font-semibold">{title}</h2>
+            {/* 칸이 보이지 않는 미리보기 환경에서도 쓸 수 있게 한다. */}
+            <a className="py-1 underline" href={panePrefix(pane) + path} target="_blank">
+              새 창으로 열기
+            </a>
+          </div>
           <iframe className="h-[80dvh] w-full rounded-md border border-stone-300 bg-white" title={title} src={panePrefix(pane) + path} />
         </section>
       ))}

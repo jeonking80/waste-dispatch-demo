@@ -11,7 +11,7 @@ interface Cursor {
 
 function readCursor(request: Request): Cursor | null {
   // 브라우저가 스스로 다시 연결하면 헤더로, 화면이 새로 연결하면 주소로 보낸다.
-  const raw = request.headers.get("last-event-id") ?? new URL(request.url).searchParams.get("after");
+  const raw = request.headers.get("last-event-id") || new URL(request.url).searchParams.get("after");
   const match = raw?.match(/^([0-9a-f]{8})-(\d{1,15})$/);
   return match ? { instance: match[1]!, id: Number(match[2]) } : null;
 }
@@ -81,7 +81,10 @@ export function eventStream(request: Request, db: Db): Response {
       let queue = Promise.resolve();
       // 놓친 변경을 조회하는 동안 생긴 변경도 빠지지 않도록 먼저 구독한다.
       const unsubscribe = subscribe((signal) => {
-        if (signal.type === "reset") queue = queue.then(() => sync(null, true));
+        if (signal.type === "reset") {
+          pending = []; // 위치를 다시 맞출 때까지 새 변경을 이전 위치로 보내지 않는다.
+          queue = queue.then(() => sync(null, true));
+        }
         else if (pending) pending.push(signal);
         else sendChange(signal);
       });
