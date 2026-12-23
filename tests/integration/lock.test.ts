@@ -35,9 +35,7 @@ test("다른 프로세스가 연 폴더는 열 수 없고, 강제 종료되면 �
   await once(child, "exit");
   // 잠금이 바로 풀리는지는 DB를 만드는 시간과 따로 확인한다.
   lockDataDir(dir)();
-  console.time("DB 만들기");
   const db = await openPglite(dir);
-  console.timeEnd("DB 만들기");
   await db.close();
 });
 
