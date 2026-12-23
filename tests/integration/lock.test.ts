@@ -25,14 +25,19 @@ async function otherProcess() {
   return { child, said: String(line).trim() };
 }
 
-test("다른 프로세스가 연 폴더는 열 수 없고, 강제 종료되면 바로 열 수 있다", async () => {
+// 느린 Windows 환경에서는 DB를 새로 만드는 데만 몇 초가 걸린다.
+test("다른 프로세스가 연 폴더는 열 수 없고, 강제 종료되면 바로 열 수 있다", { timeout: 30_000 }, async () => {
   const { child, said } = await otherProcess();
   expect(said).toBe("locked");
   await expect(openPglite(dir)).rejects.toBeInstanceOf(DataDirInUseError);
 
   child.kill("SIGKILL");
   await once(child, "exit");
+  // 잠금이 바로 풀리는지는 DB를 만드는 시간과 따로 확인한다.
+  lockDataDir(dir)();
+  console.time("DB 만들기");
   const db = await openPglite(dir);
+  console.timeEnd("DB 만들기");
   await db.close();
 });
 

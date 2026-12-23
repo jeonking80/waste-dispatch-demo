@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/windows-demo.yml
       - scripts/local-demo.mjs
+      - tests/integration/lock.test.ts
       - package-lock.json
       - src/server/db/**
       - db/migrations/**
