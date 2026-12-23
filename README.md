@@ -15,6 +15,8 @@ npm run dev
 - 관리자: http://localhost:3000/admin
 - 시연 보드: http://localhost:3000/demo
 
+`scripts/local-demo.sh start`는 설치부터 브라우저 열기까지 한 번에 한다(Linux, WSL). `stop`으로 끈다.
+
 데이터는 `.data/`에 저장된다. 처음부터 다시 시작하려면 서버를 끄고 이 폴더를 지운다. 서버는 한 번에 하나만 켤 수 있다. 두 번째 서버는 `DataDirInUseError`로 거부된다.
 
 시연 모드를 끄려면 환경 변수 `DEMO_MODE=off`로 실행한다. 계정 선택, 시연 보드, 데모 API가 모두 막힌다.
