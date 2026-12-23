@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { DemoAccount, Scope } from "@/domain/accounts";
+import type { Scope } from "@/domain/accounts";
 import { usePaneUrl } from "@/ui/pane";
 import { useChanges } from "@/ui/use-changes";
 
 // M0 확인용 화면. M2에서 실제 업무 화면으로 바꾼다.
-export function FoundationPanel({ scope, account }: { scope: Scope; account: DemoAccount }) {
+export function FoundationPanel({ scope, name }: { scope: Scope; name: string }) {
   const url = usePaneUrl();
   const [total, setTotal] = useState<number | null>(null);
 
@@ -18,7 +18,7 @@ export function FoundationPanel({ scope, account }: { scope: Scope; account: Dem
   return (
     <section className="space-y-4">
       <p>
-        로그인 계정: <strong data-testid="account">{account.name}</strong>
+        로그인 계정: <strong data-testid="account">{name}</strong>
       </p>
       <p>
         저장된 변경: <strong data-testid="total">{total ?? "연결 중"}</strong>

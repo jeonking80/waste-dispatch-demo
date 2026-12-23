@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
-import { DEMO_ACCOUNTS, type DemoAccount, type Scope } from "@/domain/accounts";
+import { redirect } from "next/navigation";
+import { LOGIN, scopeOf, type Account, type Scope } from "@/domain/accounts";
 import { PANE_HEADER, isPane, panePrefix, type Pane } from "@/domain/pane";
+import { ACCOUNT_COLUMNS } from "./accounts";
+import { now } from "./clock";
 import { getDb } from "./db";
 
 const MAX_AGE_SECONDS = 60 * 60 * 12;
@@ -18,21 +21,22 @@ function cookieName(scope: Scope, pane: Pane | null): string {
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export async function login(account: DemoAccount): Promise<void> {
+export async function login(account: Account): Promise<void> {
+  const scope = scopeOf(account.role);
   const pane = await currentPane();
   const token = randomBytes(32).toString("base64url");
   const db = await getDb();
   const jar = await cookies();
   // 계정을 바꾸면 이전 로그인은 더 쓸 수 없게 한다.
-  const previous = jar.get(cookieName(account.scope, pane))?.value;
+  const previous = jar.get(cookieName(scope, pane))?.value;
   if (previous) await db.query("DELETE FROM sessions WHERE token_hash = $1", [hash(previous)]);
-  await db.query("INSERT INTO sessions (token_hash, scope, account_id, expires_at) VALUES ($1, $2, $3, $4)", [
+  await db.query("INSERT INTO sessions (token_hash, scope, user_id, expires_at) VALUES ($1, $2, $3, $4)", [
     hash(token),
-    account.scope,
+    scope,
     account.id,
-    new Date(Date.now() + MAX_AGE_SECONDS * 1000),
+    new Date(now().getTime() + MAX_AGE_SECONDS * 1000),
   ]);
-  jar.set(cookieName(account.scope, pane), token, {
+  jar.set(cookieName(scope, pane), token, {
     httpOnly: true,
     sameSite: "lax",
     path: panePrefix(pane) || "/",
@@ -40,13 +44,19 @@ export async function login(account: DemoAccount): Promise<void> {
   });
 }
 
-export async function currentAccount(scope: Scope): Promise<DemoAccount | null> {
+export async function currentAccount(scope: Scope): Promise<Account | null> {
   const token = (await cookies()).get(cookieName(scope, await currentPane()))?.value;
   if (!token) return null;
-  const db = await getDb();
-  const [row] = await db.query<{ account_id: string }>(
-    "SELECT account_id FROM sessions WHERE token_hash = $1 AND scope = $2 AND expires_at > $3",
-    [hash(token), scope, new Date()],
+  const [account] = await (await getDb()).query<Account>(
+    `SELECT ${ACCOUNT_COLUMNS} FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN organizations o ON o.id = u.org_id
+     WHERE s.token_hash = $1 AND s.scope = $2 AND s.expires_at > $3`,
+    [hash(token), scope, now()],
   );
-  return DEMO_ACCOUNTS.find((a) => a.id === row?.account_id && a.scope === scope) ?? null;
+  // 세션이 어느 쪽 것인지와 별개로, 계정의 역할이 그쪽에 맞는지도 확인한다.
+  return account && scopeOf(account.role) === scope ? account : null;
+}
+
+/** 로그인한 계정. 로그인하지 않았으면 같은 칸의 계정 선택 화면으로 보낸다. */
+export async function requireAccount(scope: Scope): Promise<Account> {
+  return (await currentAccount(scope)) ?? redirect(panePrefix(await currentPane()) + LOGIN[scope]);
 }

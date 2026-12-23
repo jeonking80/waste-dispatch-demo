@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { SYSTEM } from "@/domain/actor";
 import { migrate } from "@/server/db/migrate";
 import { openPglite } from "@/server/db/pglite";
 import type { Db } from "@/server/db/types";
@@ -12,7 +13,7 @@ beforeAll(async () => {
 });
 afterAll(() => db.close());
 
-const change = (topic: string) => mutate(db, (_tx, emit) => emit(topic));
+const change = (topic: string) => mutate(db, (_tx, emit) => emit({ entity: "test", entityId: topic, action: "test", actor: SYSTEM }));
 
 function connect(init: { after?: string; lastEventId?: string } = {}) {
   const abort = new AbortController();
@@ -29,7 +30,7 @@ function connect(init: { after?: string; lastEventId?: string } = {}) {
         const block = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
         const field = (name: string) => block.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
-        if (field("event")) return { cursor: field("id")!, id: Number(field("id")!.split("-")[1]), event: field("event")!, ...JSON.parse(field("data")!) };
+        if (field("event")) return { cursor: field("id")!, id: Number(field("id")!.split("-")[1]), event: field("event")!, ...JSON.parse(field("data")!.replace("test:", "")) };
         continue;
       }
       const { value, done } = await reader.read();
@@ -59,7 +60,7 @@ test("연결이 끊긴 사이의 변경을 순서대로 한 번씩 받는다", a
     expect((await again.next()).topic).toBe("d");
     again.abort.abort();
     // 다음 반복도 b, c, d만 보도록 맞춘다.
-    await db.query("DELETE FROM events WHERE topic = 'd'");
+    await db.query("DELETE FROM events WHERE topic = 'test:d'");
   }
 });
 

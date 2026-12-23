@@ -123,3 +123,36 @@ test("계정을 바꾸면 이전 로그인은 쓸 수 없고, 로그인이 사�
   });
   await expect(panes[1]!.getByRole("heading", { name: "데모 계정 선택" })).toBeVisible();
 });
+
+test("계정 전환 막대로 역할을 오가고, 로그인하지 않으면 계정 선택으로 보낸다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/pane/1/admin");
+  await expect(page).toHaveURL("/pane/1/admin/login");
+  await page.goto("/");
+  await expect(page).toHaveURL("/login");
+  await expect(page.getByRole("button", { name: /^기사/ })).toHaveCount(12);
+  await expect(page.getByRole("button", { name: "기사 12" })).toContainText("승인 대기");
+
+  const switcher = page.getByRole("combobox", { name: "계정" });
+  for (const [name, path] of [["기사 08", "/"], ["관리자 01", "/admin"], ["B토건(가상)", "/"]] as const) {
+    await switcher.selectOption({ label: name });
+    await expect(page.getByTestId("account")).toHaveText(name);
+    await expect(page).toHaveURL(path);
+    await expect(page.getByText("가상 데이터로 만든 시연용")).toBeVisible();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test("데이터를 초기화하면 열린 화면이 로그인을 유지한 채 다시 불러온다", async ({ page }) => {
+  const panes = await openBoard(page);
+  await expectListeners(page, 3);
+  await panes[1]!.getByRole("button", { name: "변경 보내기" }).click();
+  await expect(panes[0]!.getByTestId("total")).not.toHaveText("0");
+  expect((await page.request.post("/api/demo/reset")).status()).toBe(200);
+  for (const [i, pane] of panes.entries()) {
+    await expect(pane.getByTestId("total")).toHaveText("0");
+    await expect(pane.getByTestId("account")).toHaveText(ACCOUNTS[i]!.name);
+  }
+  await panes[1]!.getByRole("button", { name: "변경 보내기" }).click();
+  for (const pane of panes) await expect(pane.getByTestId("total")).toHaveText("1");
+});

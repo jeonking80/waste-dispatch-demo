@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Scope } from "@/domain/accounts";
+import { LOGIN, type Scope } from "@/domain/accounts";
 import { coalesce } from "./coalesce";
 import { usePaneUrl } from "./pane";
 
 const RETRY_MS = 3000;
-const LOGIN_PATH: Record<Scope, string> = { service: "/login", admin: "/admin/login" };
 
 /**
  * 서버의 변경 알림을 받아 refresh를 부른다. 화면은 이때 최신 내용을 다시 조회한다.
@@ -18,7 +17,7 @@ export function useChanges(scope: Scope, refresh: () => unknown): void {
   const url = usePaneUrl();
   const eventsUrl = url(`/api/${scope}/events`);
   const meUrl = url(`/api/${scope}/me`);
-  const loginUrl = url(LOGIN_PATH[scope]);
+  const loginUrl = url(LOGIN[scope]);
   const latest = useRef(refresh);
   useEffect(() => {
     latest.current = refresh;

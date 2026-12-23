@@ -37,7 +37,7 @@
 
 `next dev`는 기본 설정에서 `AGENTS.md`에 문구를 덧붙인다. 협업 원칙 파일이 바뀌지 않도록 껐다.
 
-## 5. M1에서 바꿀 임시 코드
+## 5. M1에서 바꿀 임시 코드 (M1에서 처리함. 확인용 화면은 M2)
 
 - `src/domain/accounts.ts`: 계정 3개 → `users` 테이블
 - `src/features/foundation-panel.tsx`, `/api/demo/ping`: 확인용 화면과 API → M2의 업무 화면

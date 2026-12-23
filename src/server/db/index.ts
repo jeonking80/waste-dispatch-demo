@@ -1,6 +1,7 @@
 import { dataDir } from "../config";
 import { migrate } from "./migrate";
 import { openPglite } from "./pglite";
+import { seedIfEmpty } from "./reset";
 import type { Db } from "./types";
 
 export type { Db, Queryable } from "./types";
@@ -24,6 +25,7 @@ async function open(): Promise<Db> {
   const db = await openPglite(dataDir());
   try {
     await migrate(db);
+    await seedIfEmpty(db);
   } catch (error) {
     await db.close();
     throw error;

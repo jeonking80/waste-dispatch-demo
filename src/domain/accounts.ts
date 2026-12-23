@@ -1,14 +1,21 @@
-// M0 임시 계정. M1에서 users 테이블과 데모 계정 목록으로 바꾼다.
+import type { Actor, Role } from "./actor";
+
 export type Scope = "service" | "admin";
 
-export interface DemoAccount {
+export interface Account {
   id: string;
   name: string;
-  scope: Scope;
+  role: Role;
+  orgId: string | null;
+  orgName: string | null;
+  approval: "PENDING" | "APPROVED" | "REJECTED";
 }
 
-export const DEMO_ACCOUNTS: DemoAccount[] = [
-  { id: "shipper-a", name: "A건설(가상)", scope: "service" },
-  { id: "driver-01", name: "기사 01", scope: "service" },
-  { id: "admin-01", name: "관리자 01", scope: "admin" },
-];
+export const ROLE_LABELS: Record<Role, string> = { shipper: "배출자", driver: "기사", admin: "관리자" };
+
+export const HOME: Record<Scope, string> = { service: "/", admin: "/admin" };
+export const LOGIN: Record<Scope, string> = { service: "/login", admin: "/admin/login" };
+
+export const scopeOf = (role: Role): Scope => (role === "admin" ? "admin" : "service");
+
+export const actorOf = ({ id, role, orgId, approval }: Account): Actor => ({ id, role, orgId, approved: approval === "APPROVED" });

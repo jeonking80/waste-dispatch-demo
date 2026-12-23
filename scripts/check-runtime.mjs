@@ -38,7 +38,8 @@ async function start(command, port, { dataDir = path.join(root, "data") } = {}) 
   running.add(server);
   for (let i = 0; i < 150; i++) {
     if (child.exitCode !== null) throw new Error(`서버가 종료됨\n${log}`);
-    if (await fetch(server.url("/login")).then((r) => r.ok, () => false)) return server;
+    // DB를 쓰지 않는 화면으로 확인한다. DB를 열지 못한 서버도 켜진 것은 알 수 있어야 한다.
+    if (await fetch(server.url("/demo")).then((r) => r.ok, () => false)) return server;
     await sleep(200);
   }
   throw new Error(`서버가 켜지지 않음\n${log}`);
