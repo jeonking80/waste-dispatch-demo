@@ -22,8 +22,16 @@ export function slotTimes(date: string, slot: Slot): { startsAt: Date; endsAt: D
   return { startsAt: new Date(`${date}T${start}:00:00+09:00`), endsAt: new Date(`${date}T${end}:00:00+09:00`) };
 }
 
+interface OpenSlot {
+  date: string;
+  slot: Slot;
+}
+
+/** 가장 가까운 시간대(first)와 같은 날이면 그보다 앞선 시간대는 이미 시작했다. */
+export const hasStarted = (date: string, slot: Slot, first: OpenSlot) => date === first.date && slot < first.slot;
+
 /** 아직 시작하지 않은 가장 가까운 시간대 */
-export function nextOpenSlot(now: Date): { date: string; slot: Slot } {
+export function nextOpenSlot(now: Date): OpenSlot {
   const today = kstDate(now);
   const slot = SLOT_IDS.find((id) => slotTimes(today, id).startsAt > now);
   return slot ? { date: today, slot } : { date: addDays(today, 1), slot: 1 };

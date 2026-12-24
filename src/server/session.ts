@@ -44,9 +44,18 @@ export async function login(account: Account): Promise<void> {
   });
 }
 
-export async function currentAccount(scope: Scope): Promise<Account | null> {
+/**
+ * 이 요청의 로그인을 확인하는 함수를 만든다. 요청이 끝난 뒤에도 부를 수 있어서,
+ * 오래 열어 두는 연결이 로그인이 아직 살아 있는지 다시 확인할 때 쓴다.
+ */
+export async function sessionOf(scope: Scope): Promise<() => Promise<Account | null>> {
   const token = (await cookies()).get(cookieName(scope, await currentPane()))?.value;
-  if (!token) return null;
+  return async () => (token ? accountOf(scope, token) : null);
+}
+
+export const currentAccount = async (scope: Scope): Promise<Account | null> => (await sessionOf(scope))();
+
+async function accountOf(scope: Scope, token: string): Promise<Account | null> {
   const [account] = await (await getDb()).query<Account>(
     `SELECT ${ACCOUNT_COLUMNS} FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN organizations o ON o.id = u.org_id
      WHERE s.token_hash = $1 AND s.scope = $2 AND s.expires_at > $3`,

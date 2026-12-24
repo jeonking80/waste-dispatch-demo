@@ -21,11 +21,11 @@ const shipper = (x: string): Actor => ({ role: "shipper", id: `shipper-${x}`, or
 
 const change = (topic: string) => mutate(db, (_tx, emit) => emit({ entity: "test", entityId: topic, action: "test", actor: SYSTEM }));
 
-function connect(init: { after?: string; lastEventId?: string } = {}, actor = ADMIN) {
+function connect(init: { after?: string; lastEventId?: string } = {}, actor = ADMIN, isLoggedIn = async () => true) {
   const abort = new AbortController();
   const url = "http://localhost/api/service/events" + (init.after ? `?after=${init.after}` : "");
   const headers = init.lastEventId ? { "Last-Event-ID": init.lastEventId } : undefined;
-  const reader = eventStream(new Request(url, { headers, signal: abort.signal }), db, actor).body!.getReader();
+  const reader = eventStream(new Request(url, { headers, signal: abort.signal }), db, actor, isLoggedIn).body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   /** 다음 알림 1건. 기다려도 오지 않으면 실패한다. */
@@ -134,6 +134,19 @@ test("연결이 끝나면 수신 등록을 해제한다", async () => {
   aborted.abort.abort();
   await cancelled.reader.cancel();
   expect(listenerCount()).toBe(before);
+});
+
+test("로그인이 끝나면 그 뒤의 변경을 보내지 않고 연결을 닫는다", async () => {
+  const listeners = listenerCount();
+  let loggedIn = true;
+  const stream = connect({}, ADMIN, async () => loggedIn);
+  expect((await stream.next()).event).toBe("ready");
+  await change("before");
+  expect((await stream.next()).topic).toBe("before");
+  loggedIn = false;
+  await change("after");
+  await expect(stream.next()).rejects.toThrow("연결이 끝났습니다");
+  expect(listenerCount()).toBe(listeners);
 });
 
 test("볼 수 있는 변경만 보낸다. 다시 연결해 놓친 변경을 받을 때도 같다", async () => {

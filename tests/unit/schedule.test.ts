@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { adjacentZones } from "@/domain/catalog";
-import { addDays, kstDate, nextOpenSlot, slotTimes } from "@/domain/schedule";
+import { SLOT_IDS, addDays, hasStarted, kstDate, nextOpenSlot, slotTimes } from "@/domain/schedule";
 import { now, setClock } from "@/server/clock";
 
 afterEach(() => setClock(null));
@@ -18,6 +18,15 @@ test.each([
   ["2026-12-24T14:59:59+09:00", { date: "2026-12-24", slot: 4 }],
   ["2026-12-24T15:00:00+09:00", { date: "2026-12-25", slot: 1 }],
 ])("%s에 고를 가장 가까운 시간대", (at, expected) => expect(nextOpenSlot(new Date(at))).toEqual(expected));
+
+test("주문 화면에서 막는 시간대는 실제로 시작한 시간대와 같다", () => {
+  for (let hour = 0; hour < 24; hour++) {
+    const at = new Date(Date.parse("2026-12-24T00:00:00+09:00") + hour * 3_600_000);
+    const first = nextOpenSlot(at);
+    for (const date of [first.date, addDays(first.date, 1)])
+      for (const slot of SLOT_IDS) expect(hasStarted(date, slot, first), `${hour}시, ${date}, ${slot}`).toBe(slotTimes(date, slot).startsAt <= at);
+  }
+});
 
 test("이웃한 권역만 인접으로 본다", () => {
   expect([1, 2, 3, 4].map((z) => adjacentZones(z as 1 | 2 | 3 | 4))).toEqual([[2], [1, 3], [2, 4], [3]]);

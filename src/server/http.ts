@@ -6,7 +6,7 @@ import { getDb } from "./db";
 import { eventStream } from "./events/stream";
 import { CommandError } from "./commands/error";
 import { perform } from "./commands/perform";
-import { currentAccount } from "./session";
+import { currentAccount, sessionOf } from "./session";
 
 export const unauthorized = () => Response.json({ error: "로그인이 필요합니다." }, { status: 401 });
 export const notFound = () => Response.json({ error: "찾을 수 없습니다." }, { status: 404 });
@@ -38,8 +38,9 @@ export const meHandler = (scope: Scope) => async () => {
 };
 
 export const eventsHandler = (scope: Scope) => async (request: Request) => {
-  const account = await currentAccount(scope);
-  return account ? eventStream(request, await getDb(), actorOf(account)) : unauthorized();
+  const session = await sessionOf(scope);
+  const account = await session();
+  return account ? eventStream(request, await getDb(), actorOf(account), async () => (await session()) !== null) : unauthorized();
 };
 
 /** 업무 명령 1건. 화면은 요청마다 만든 번호를 Idempotency-Key로 보낸다. */

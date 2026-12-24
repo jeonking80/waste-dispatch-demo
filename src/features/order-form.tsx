@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { TONNAGES, WASTE_TYPES } from "@/domain/catalog";
-import { SLOTS, SLOT_IDS, type Slot } from "@/domain/schedule";
+import { SLOTS, SLOT_IDS, hasStarted, type Slot } from "@/domain/schedule";
 import type { Site } from "@/server/queries";
 import { FIELD, PRIMARY_BUTTON } from "@/ui/styles";
 import { useCommand } from "@/ui/use-command";
@@ -10,10 +10,8 @@ import { useCommand } from "@/ui/use-command";
 interface Props {
   loading: Site[];
   unloading: Site[];
-  today: string;
-  /** 오늘 이미 시작한 시간대 */
-  started: Slot[];
-  initial: { date: string; slot: Slot };
+  /** 등록할 수 있는 가장 가까운 시간대 */
+  first: { date: string; slot: Slot };
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -32,9 +30,12 @@ const siteOptions = (sites: Site[]) =>
     </option>
   ));
 
-export function OrderForm({ loading, unloading, today, started, initial }: Props) {
+export function OrderForm({ loading, unloading, first }: Props) {
   const { run, busy, error } = useCommand("shipper", "order.create");
-  const [date, setDate] = useState(initial.date);
+  const [date, setDate] = useState(first.date);
+  const [chosen, setChosen] = useState(first.slot);
+  // 날짜를 바꾸거나 화면을 열어 둔 사이에 고른 시간대가 지났으면 가장 가까운 시간대로 바꾼다.
+  const slot = hasStarted(date, chosen, first) ? first.slot : chosen;
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -48,7 +49,7 @@ export function OrderForm({ loading, unloading, today, started, initial }: Props
         wasteType: text("waste"),
         tonnage: number("tonnage"),
         date,
-        slot: number("slot"),
+        slot,
         fare: number("fare"),
         count: number("count"),
       },
@@ -88,12 +89,12 @@ export function OrderForm({ loading, unloading, today, started, initial }: Props
           </select>
         </Field>
         <Field label="운행 날짜">
-          <input className={FIELD} type="date" value={date} min={today} required onChange={(e) => setDate(e.target.value)} />
+          <input className={FIELD} type="date" value={date} min={first.date} required onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="시간대">
-          <select className={FIELD} name="slot" defaultValue={initial.slot}>
+          <select className={FIELD} value={slot} onChange={(e) => setChosen(Number(e.target.value) as Slot)}>
             {SLOT_IDS.map((id) => (
-              <option key={id} value={id} disabled={date === today && started.includes(id)}>
+              <option key={id} value={id} disabled={hasStarted(date, id, first)}>
                 {SLOTS[id].label}
               </option>
             ))}

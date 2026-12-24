@@ -21,7 +21,7 @@ export default defineConfig({
   reporter: "list",
   use: { trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [
-    { name: "demo-on", testMatch: ["panes.spec.ts", "scenario*.spec.ts"], use: { baseURL: "http://localhost:3210" } },
+    { name: "demo-on", testMatch: ["panes.spec.ts", "scenario*.spec.ts", "review-*.spec.ts"], use: { baseURL: "http://localhost:3210" } },
     { name: "demo-off", testMatch: "demo-off.spec.ts", use: { baseURL: "http://localhost:3211" } },
   ],
   webServer: [server(3210, "on"), server(3211, "off")],
