@@ -22,13 +22,14 @@ const LINKS: Record<Role, [string, string][]> = {
     ["검수", "/admin/reviews"],
     ["정산", "/admin/settlements"],
     ["회원", "/admin/members"],
+    ["기록", "/admin/logs"],
   ],
 };
 
 export function ServiceNav({ role, unread }: { role: Role; unread: number }) {
   return (
     <nav className="border-b border-stone-200 bg-white print:hidden" aria-label="메뉴">
-      <ul className="mx-auto flex max-w-3xl gap-4 px-4 sm:gap-6">
+      <ul className="mx-auto flex max-w-3xl flex-wrap gap-x-4 px-4 sm:gap-x-6">
         {LINKS[role].map(([label, href]) => (
           <li key={href}>
             <PaneLink className="flex min-h-11 items-center gap-1 whitespace-nowrap hover:text-emerald-800" href={href}>

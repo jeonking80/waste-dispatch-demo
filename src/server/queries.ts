@@ -52,6 +52,11 @@ export async function findOrder(db: Queryable, actor: Actor, id: number): Promis
   return row ?? null;
 }
 
+/** 이 날짜에 운행하는 주문이 있는지. 샘플 날짜가 지났는지 알려 줄 때 쓴다. */
+export async function hasOrdersOn(db: Queryable, date: string): Promise<boolean> {
+  return (await db.query("SELECT 1 FROM orders WHERE (starts_at AT TIME ZONE 'Asia/Seoul')::date = $1::date LIMIT 1", [date])).length > 0;
+}
+
 export interface DispatchSummary extends Job {
   id: number;
   status: Status<"dispatch">;
@@ -239,7 +244,7 @@ export interface HistoryEntry {
   action: Activity;
   to: Status | null;
   actor: string | null;
-  /** 주문에 딸리지 않은 기록의 대상. 예: 심사한 기사 */
+  /** 한 사람과 주문만으로 알 수 없는 대상. 예: 심사한 기사, 제안이 마감된 기사 */
   target: string | null;
   reason: string | null;
   at: Date;
@@ -248,7 +253,8 @@ export interface HistoryEntry {
 const HISTORY = `SELECT e.id, e.order_id AS "orderId", e.action, e.to_status AS "to", u.name AS actor, e.reason, e.created_at AS at,
     CASE e.entity WHEN 'member' THEN (SELECT name FROM users WHERE id = e.entity_id)
       WHEN 'account' THEN (SELECT label FROM payout_accounts WHERE id::text = e.entity_id)
-      WHEN 'vehicle' THEN e.entity_id END AS target
+      WHEN 'vehicle' THEN e.entity_id
+      WHEN 'offer' THEN CASE e.action WHEN 'offer.close' THEN (SELECT d.name FROM offers f JOIN users d ON d.id = f.driver_id WHERE f.id::text = e.entity_id) END END AS target
   FROM events e LEFT JOIN users u ON u.id = e.actor_id`;
 
 /** 주문의 진행 기록. 제안이 마감된 기록은 기사 수만큼 생기므로 뺀다. */
@@ -257,10 +263,21 @@ export function listHistory(db: Queryable, actor: Actor, orderId: number): Promi
   return db.query(`${HISTORY} WHERE ${sql} AND e.order_id = $2 AND e.action <> 'offer.close' ORDER BY e.id`, [key, orderId]);
 }
 
-/** 최근 활동. 새것부터 */
-export function listActivity(db: Queryable, actor: Actor, limit: number): Promise<HistoryEntry[]> {
+export interface ActivityFilter {
+  /** 대상 종류. 없으면 전부 */
+  entities?: readonly string[];
+  /** 이 번호보다 먼저 남은 기록만 */
+  before?: number | null;
+}
+
+/** 활동 기록. 새것부터. 제안이 마감된 기록은 제안만 골라 볼 때 보여 준다. */
+export function listActivity(db: Queryable, actor: Actor, limit: number, { entities, before = null }: ActivityFilter = {}): Promise<HistoryEntry[]> {
   const { sql, key } = visibleHistory(actor);
-  return db.query(`${HISTORY} WHERE ${sql} AND e.action <> 'offer.close' ORDER BY e.id DESC LIMIT $2`, [key, limit]);
+  return db.query(
+    `${HISTORY} WHERE ${sql} AND CASE WHEN $3::text[] IS NULL THEN e.action <> 'offer.close' ELSE e.entity = ANY ($3) END
+       AND ($4::bigint IS NULL OR e.id < $4) ORDER BY e.id DESC LIMIT $2`,
+    [key, limit, entities ?? null, before],
+  );
 }
 
 export interface OrderOffer {

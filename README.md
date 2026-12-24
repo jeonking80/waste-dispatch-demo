@@ -17,7 +17,9 @@ npm run dev
 
 `npm run demo`는 설치부터 브라우저 열기까지 한 번에 한다. 터미널을 닫아도 켜져 있고, `npm run demo:stop`으로 끈다.
 
-데이터는 `.data/`에 저장된다. 처음부터 다시 시작하려면 서버를 끄고 이 폴더를 지운다. 서버는 한 번에 하나만 켤 수 있다. 두 번째 서버는 `DataDirInUseError`로 거부된다. WSL에서는 `/mnt/c`가 아닌 Linux 쪽 폴더에 저장소를 둔다. `/mnt/c`에서는 파일 잠금이 제대로 동작하는지 확인하지 않았다.
+처음 켜면 샘플 주문 14건이 들어 있다. 시연 보드에서 시나리오 5개를 골라 시작할 수 있고, 진행 순서는 `docs/demo-guide.md`에 있다. 처음 상태로 되돌리려면 시연 보드의 '데이터 초기화'를 누른다.
+
+데이터는 `.data/`에 저장된다. 서버는 한 번에 하나만 켤 수 있다. 두 번째 서버는 `DataDirInUseError`로 거부된다. WSL에서는 `/mnt/c`가 아닌 Linux 쪽 폴더에 저장소를 둔다. `/mnt/c`에서는 파일 잠금이 제대로 동작하는지 확인하지 않았다.
 
 시연 모드를 끄려면 환경 변수 `DEMO_MODE=off`로 실행한다(`false`, `0`, `no`도 같다). 계정 선택, 시연 보드, 데모 API가 모두 막힌다.
 
@@ -28,6 +30,7 @@ npm run dev
 | `npm run verify` | 타입 검사, 린트, 단위·통합 시험, 비식별 검사 |
 | `npm run verify:pg` | 서버형 PostgreSQL 시험. `TEST_DATABASE_URL`이 필요하다 |
 | `npm run build && npm run e2e` | 브라우저 시험. 처음 한 번 `npx playwright install chromium`이 필요하다 |
+| `npm run docs` | 상태 흐름, 권한표, 시연 순서 문서를 코드에서 다시 만든다. 문서가 코드와 다르면 `npm run verify`가 실패한다 |
 | `npm run check:runtime` | 서버 재시작과 강제 종료 시험. 먼저 `npm run build`를 실행한다 |
 
 서버형 PostgreSQL은 Docker로 준비할 수 있다. 시험은 임시 DB를 만들고 끝나면 지운다.
@@ -41,6 +44,9 @@ TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify
 
 ## 문서
 
+- `docs/demo-guide.md`: 시연 순서
+- `docs/state-flow.md`: 상태 흐름
+- `docs/permissions.md`: 권한표
 - `docs/00_proposal.md`: 설계안
 - `docs/01_milestones.md`: 단계별 계획
 - `docs/02_m0_results.md`: M0 기술 검증 결과
@@ -49,3 +55,5 @@ TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify
 - `docs/05_m3_results.md`: M3 결과와 설계안에 없어서 정한 것
 - `docs/06_m4_results.md`: M4 결과
 - `docs/07_m5_results.md`: M5 결과와 금액 대조
+- `docs/08_m6_results.md`: M6 결과와 완료 기준 확인
+- `docs/work-orders/01_local_setup.md`: 사용자 컴퓨터에 설치하는 에이전트용 작업지시서

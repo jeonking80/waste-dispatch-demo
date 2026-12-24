@@ -13,6 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --project default",
+    "docs": "vitest run --project default tests/unit/docs.test.ts --update",
     "privacy": "node scripts/privacy-scan.mjs",
     "verify": "npm run typecheck && npm run lint && npm test && npm run privacy",
     "verify:pg": "vitest run --project pg",

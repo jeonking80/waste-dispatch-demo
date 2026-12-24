@@ -2,7 +2,7 @@ import { expect, test, type FrameLocator } from "@playwright/test";
 import { command, createOrder, openBoard } from "./helpers";
 
 test("시나리오 5: 3대 모집에 10명이 동시에 수락하면 3명만 확정되고 7명은 마감된다", async ({ page, playwright, baseURL }) => {
-  expect((await page.request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await page.request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
   const [shipper, driver, admin] = (await openBoard(page)) as [FrameLocator, FrameLocator, FrameLocator];
   const id = await createOrder(page.request, { count: 3 });
   await shipper.getByRole("link", { name: `주문 ${id}번 보기` }).click();

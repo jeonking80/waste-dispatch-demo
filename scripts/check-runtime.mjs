@@ -62,8 +62,8 @@ async function start(command, port, { dataDir = path.join(root, "data") } = {}) 
   running.add(server);
   for (let i = 0; i < 150; i++) {
     if (child.exitCode !== null) throw new Error(`서버가 종료됨\n${log}`);
-    // DB를 쓰지 않는 화면으로 확인한다. DB를 열지 못한 서버도 켜진 것은 알 수 있어야 한다.
-    if (await fetch(server.url("/demo")).then((r) => r.ok, () => false)) return server;
+    // DB를 열지 못한 서버도 켜진 것은 알 수 있어야 하므로 답이 오기만 하면 된다.
+    if (await fetch(server.url("/api/service/me")).then(() => true, () => false)) return server;
     await sleep(200);
   }
   throw new Error(`서버가 켜지지 않음\n${log}`);
@@ -81,8 +81,10 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 try {
   let server = await start(mode, basePort);
   await server.login();
+  const base = (await server.stats()).events; // 처음 켜면 샘플 데이터가 들어 있다.
+  assert(base > 0);
   await Promise.all(Array.from({ length: 5 }, () => server.write()));
-  assert.equal((await server.stats()).events, 5);
+  assert.equal((await server.stats()).events, base + 5);
 
   if (mode === "dev") {
     // DB를 여는 파일 자체를 고쳐 다시 읽게 한다.
@@ -97,7 +99,7 @@ try {
       await server.write();
     }
     fs.writeFileSync(HMR_FILE, original);
-    assert.equal((await server.stats()).events, 8);
+    assert.equal((await server.stats()).events, base + 8);
     console.log("통과: 코드를 3번 고쳐도 DB는 한 번만 열리고 데이터가 유지된다");
   }
 

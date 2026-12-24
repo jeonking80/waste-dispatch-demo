@@ -4,7 +4,7 @@ import { kstDate } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
-import { OF_PAYEE, lockPayee } from "./accounts";
+import { OF_PAYEE, lockPayee, noteAccountChanged } from "./accounts";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
 import { transition } from "./transition";
@@ -57,7 +57,7 @@ export interface Resolution {
 /** 이의 1건을 조정 항목 추가, 지급 기록 취소, 기각 중 하나로 닫는다. 이미 적은 원장은 고치지 않는다. */
 export async function resolveDispute(context: Context, actor: Actor, id: number, { reason, amount, paymentId }: Resolution): Promise<Status> {
   const { tx } = context;
-  const { to } = await transition(context, {
+  const { to, orderId } = await transition(context, {
     action: "settlement.resolve",
     actor,
     id,
@@ -82,17 +82,18 @@ export async function resolveDispute(context: Context, actor: Actor, id: number,
         );
         if (!payment) throw new CommandError("INVALID", "취소할 지급 기록을 골라 주세요.");
       }
-      const status = statusForBalance(await balanceOf(tx, id));
-      // 다 지급한 뒤에 계좌가 바뀌었으면 그때는 표시하지 않았다. 다시 지급할 금액이 생겼으므로 여기서 표시한다.
-      if (status !== "AWAITING_RECEIPT") {
-        await tx.query(
-          `UPDATE settlements SET account_changed = true
-           WHERE id = $1 AND EXISTS (SELECT 1 FROM payments p JOIN payout_accounts a ON a.id = p.account_id WHERE p.settlement_id = $1 AND a.status = 'OLD')`,
-          [id],
-        );
-      }
-      return status;
+      return statusForBalance(await balanceOf(tx, id));
     },
   });
+  // 다 지급한 뒤에 계좌가 바뀌었으면 그때는 표시하지 않았다. 다시 지급할 금액이 생겼으므로 여기서 표시한다.
+  if (to !== "AWAITING_RECEIPT") {
+    const [marked] = await tx.query<{ payer: string }>(
+      `UPDATE settlements SET account_changed = true WHERE id = $1 AND NOT account_changed
+         AND EXISTS (SELECT 1 FROM payments p JOIN payout_accounts a ON a.id = p.account_id WHERE p.settlement_id = $1 AND a.status = 'OLD')
+       RETURNING payer_org_id AS payer`,
+      [id],
+    );
+    if (marked) await noteAccountChanged(context, actor, id, orderId, marked.payer);
+  }
   return to;
 }

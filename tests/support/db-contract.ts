@@ -79,6 +79,9 @@ export function dbContract(name: string, open: () => Promise<Db>) {
         const dispatch = await addDispatch(db, "04", SLOT_08, "SETTLED");
         await addSettlement(db, dispatch);
         await expect(addSettlement(db, dispatch)).rejects.toMatchObject(UNIQUE);
+        // 이의를 남긴 채 정산을 끝낼 수 없다.
+        const disputed = "UPDATE settlements SET disputed_at = created_at, disputed_by = 'driver-01', dispute_reason = 'WRONG_AMOUNT'";
+        await expect(db.query(`${disputed}, status = 'COMPLETED' WHERE dispatch_id = $1`, [dispatch])).rejects.toMatchObject(CHECK);
       });
 
       test("받는 쪽마다 사용 중인 계좌와 심사 중인 계좌는 1건씩이다", async () => {

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, createOrder, expectAccount, expectListeners, openBoard } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
 });
 
 test.afterEach(async ({ page, context, request }) => {
@@ -125,7 +125,7 @@ test("데이터를 초기화하면 열린 화면이 로그인을 유지한 채 �
   const offers = panes[1]!.getByRole("region", { name: "받은 제안" });
   await createOrder(page.request);
   await expect(offers).toContainText("1건");
-  expect((await page.request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await page.request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
   await expect(offers).toContainText("0건");
   for (const [i, pane] of panes.entries()) await expectAccount(pane, ACCOUNTS[i]!.name);
   await createOrder(page.request);

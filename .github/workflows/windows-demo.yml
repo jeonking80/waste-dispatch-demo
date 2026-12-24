@@ -9,7 +9,10 @@ on:
       - tests/integration/lock.test.ts
       - package-lock.json
       - src/server/db/**
-      - db/migrations/**
+      - db/**
+      - src/server/demo/**
+      - src/features/demo-board.tsx
+      - tests/e2e/demo-board.spec.ts
   workflow_dispatch:
 
 permissions:
@@ -30,3 +33,11 @@ jobs:
       - run: node scripts/local-demo.mjs start --no-open
       - run: node scripts/local-demo.mjs stop
       - run: npx vitest run --project default tests/integration/lock.test.ts
+      # 시연 보드에서 시나리오 5개를 이어서 시연한다.
+      - run: npx playwright install chromium
+      - run: npm run build
+      - run: npx playwright test demo-board.spec.ts --project=demo-on
+        env: { WDD_SCREENSHOT: "1" }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: windows-screens, path: test-results, retention-days: 7 }

@@ -39,7 +39,7 @@ export default async function AdminSettlements() {
             <Card key={d.id}>
               <Facts
                 items={[
-                  ["운행", jobTitle(d)],
+                  ["운행", `${jobTitle(d)} · 주문 ${d.orderId}번`],
                   ["기사", `${d.driver} · ${d.vehicle}`],
                   ["내는 곳", d.shipper],
                   ["받는 곳", d.payee],

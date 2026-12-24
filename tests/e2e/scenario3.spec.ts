@@ -6,7 +6,7 @@ const asDriver = (page: Page, action: string, data: object = { id: 1 }) => comma
 
 /** 운행 중인 배차 1건을 만들고 배출자와 관리자는 주문 화면, 기사는 작업 화면을 연다. */
 async function startRun(page: Page): Promise<[FrameLocator, FrameLocator, FrameLocator]> {
-  expect((await page.request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await page.request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
   const [shipper, driver, admin] = (await openBoard(page)) as [FrameLocator, FrameLocator, FrameLocator];
   await createOrder(page.request);
   for (const action of ["offer.accept", "dispatch.start"]) expect((await asDriver(page, action)).status()).toBe(200);

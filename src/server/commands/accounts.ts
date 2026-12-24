@@ -41,8 +41,15 @@ async function addAccount(tx: Queryable, { userId, orgId }: Payee): Promise<numb
   return account!.id;
 }
 
+/** '계좌 변경됨'을 표시한 정산을 기록하고 내는 쪽에 알린다. */
+export async function noteAccountChanged({ tx, emit }: Context, actor: Actor, settlementId: number, orderId: number, payer: string): Promise<void> {
+  await emit({ entity: "settlement", entityId: settlementId, orderId, action: "settlement.accountChanged", actor });
+  await noticeShippers(tx, payer, orderId, "받는 쪽의 계좌가 바뀌었습니다. 지급하기 전에 확인해 주세요.");
+}
+
 /** 새 계좌를 쓰기 시작한다. 잔액이 남은 정산과 다음에 처음 확정될 정산에 '계좌 변경됨'을 표시하고, 내는 쪽에 알린다. */
-async function switchAccount({ tx, emit }: Context, actor: Actor, payee: Payee, accountId: number): Promise<void> {
+async function switchAccount(context: Context, actor: Actor, payee: Payee, accountId: number): Promise<void> {
+  const { tx } = context;
   const params = [payee.userId, payee.orgId];
   await tx.query(`UPDATE payout_accounts SET status = 'OLD' WHERE ${OF_PAYEE} AND status = 'ACTIVE'`, params);
   await tx.query("UPDATE payout_accounts SET status = 'ACTIVE', warn_next_settlement = true WHERE id = $1", [accountId]);
@@ -52,10 +59,7 @@ async function switchAccount({ tx, emit }: Context, actor: Actor, payee: Payee, 
      RETURNING s.id, d.order_id, s.payer_org_id AS payer`,
     params,
   );
-  for (const { id, order_id, payer } of settlements.sort((a, b) => a.id - b.id)) {
-    await emit({ entity: "settlement", entityId: id, orderId: order_id, action: "settlement.accountChanged", actor });
-    await noticeShippers(tx, payer, order_id, "받는 쪽의 계좌가 바뀌었습니다. 지급하기 전에 확인해 주세요.");
-  }
+  for (const { id, order_id, payer } of settlements.sort((a, b) => a.id - b.id)) await noteAccountChanged(context, actor, id, order_id, payer);
 }
 
 /** 개인 기사가 계좌 변경을 요청한다. 승인 전까지는 기존 계좌를 쓴다. */

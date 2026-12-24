@@ -1,3 +1,4 @@
+import { seedSamples } from "../../../db/seed/samples";
 import { dataDir } from "../config";
 import { migrate } from "./migrate";
 import { startSweep } from "../sweep";
@@ -26,7 +27,7 @@ async function open(): Promise<Db> {
   const db = await openPglite(dataDir());
   try {
     await migrate(db);
-    await seedIfEmpty(db);
+    await seedIfEmpty(db, seedSamples);
   } catch (error) {
     await db.close();
     throw error;

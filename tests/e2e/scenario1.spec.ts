@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { command, createOrder, openBoard } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
 });
 
 test("시나리오 1: 주문 등록부터 수령 확인까지 세 화면이 새로고침 없이 이어진다", async ({ page }) => {

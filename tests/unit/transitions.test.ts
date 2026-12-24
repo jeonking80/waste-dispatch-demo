@@ -3,6 +3,7 @@ import { SYSTEM, isAllowed, type Actor } from "@/domain/actor";
 import { PERMISSIONS } from "@/domain/permissions";
 import { REASONS } from "@/domain/reasons";
 import { statusesOf, type Status } from "@/domain/status";
+import { SPEC } from "../support/spec";
 import { ACTIONS, reasonRefusal, refusal, ruleOf, type Action, type Facts } from "@/domain/transitions";
 
 const actor = (role: "shipper" | "driver" | "admin", id: string, orgId: string | null, approved = true): Actor => ({ role, id, orgId, approved });
@@ -17,35 +18,6 @@ const ACTORS = {
   시스템: SYSTEM,
 };
 type Who = keyof typeof ACTORS;
-
-// 설계안 2-3의 표를 코드와 따로 옮겨 적은 것. [행동, 가능한 상태, 가능한 사람, 다음 상태]
-const SPEC: [Action, (string | null)[], Who[], string[]][] = [
-  ["order.create", [null], ["배출자", "관리자"], ["OPEN"]],
-  ["order.fill", ["OPEN"], ["시스템"], ["CLOSED"]],
-  ["order.close", ["OPEN"], ["배출자", "관리자"], ["CLOSED"]],
-  ["order.expire", ["OPEN"], ["시스템"], ["CLOSED"]],
-  ["order.reopen", ["CLOSED"], ["시스템"], ["OPEN"]],
-  ["order.cancel", ["OPEN", "CLOSED"], ["배출자", "관리자"], ["CANCELLED"]],
-  ["order.finish", ["CLOSED"], ["시스템"], ["DONE"]],
-  ["offer.accept", ["PENDING"], ["기사"], ["ACCEPTED"]],
-  ["offer.decline", ["PENDING"], ["기사"], ["DECLINED"]],
-  ["offer.close", ["PENDING"], ["시스템"], ["CLOSED"]],
-  ["dispatch.start", ["CONFIRMED"], ["기사"], ["IN_PROGRESS"]],
-  ["dispatch.cancel", ["CONFIRMED"], ["기사", "관리자"], ["CANCELLED"]],
-  ["dispatch.cancelWithOrder", ["CONFIRMED"], ["시스템"], ["CANCELLED"]],
-  ["dispatch.revoke", ["IN_PROGRESS", "NEEDS_REVIEW", "REWORK"], ["관리자"], ["CANCELLED"]],
-  ["dispatch.report", ["IN_PROGRESS", "REWORK"], ["기사"], ["REPORTED", "NEEDS_REVIEW"]],
-  ["dispatch.confirm", ["REPORTED"], ["배출자"], ["VERIFIED"]],
-  ["dispatch.flag", ["REPORTED"], ["배출자"], ["NEEDS_REVIEW"]],
-  ["dispatch.confirmFor", ["REPORTED"], ["관리자"], ["VERIFIED"]],
-  ["dispatch.approve", ["NEEDS_REVIEW"], ["관리자"], ["VERIFIED"]],
-  ["dispatch.requestRework", ["NEEDS_REVIEW"], ["관리자"], ["REWORK"]],
-  ["dispatch.settle", ["VERIFIED"], ["관리자"], ["SETTLED"]],
-  ["settlement.pay", ["UNPAID", "PARTIAL"], ["배출자"], ["PARTIAL", "AWAITING_RECEIPT"]],
-  ["settlement.receive", ["AWAITING_RECEIPT"], ["기사"], ["COMPLETED"]],
-  ["settlement.dispute", ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"], ["배출자", "기사"], ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"]],
-  ["settlement.resolve", ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"], ["관리자"], ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"]],
-];
 
 const NOW = new Date("2026-12-24T00:00:00Z");
 const BEFORE = new Date("2026-12-24T01:00:00Z");
@@ -82,7 +54,7 @@ test("상태 × 행동 × 역할의 모든 조합에서 표에 있는 것만 통
       for (const who of Object.keys(ACTORS) as Who[]) {
         checked++;
         const allowed = refusal(action, ACTORS[who], status, passing(action)) === null;
-        if (allowed !== (from.includes(status) && by.includes(who))) wrong.push(`${action} / ${status} / ${who}: ${allowed}`);
+        if (allowed !== (from.includes(status) && (by as string[]).includes(who))) wrong.push(`${action} / ${status} / ${who}: ${allowed}`);
       }
     }
   }

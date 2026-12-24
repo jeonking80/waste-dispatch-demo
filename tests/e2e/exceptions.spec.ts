@@ -2,7 +2,7 @@ import { expect, test, type FrameLocator } from "@playwright/test";
 import { command, createOrder, openBoard } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
 });
 
 test("모두 거절하면 관제에 배차 지연이 뜨고, 관리자가 지정한 기사가 수락하면 확정된다", async ({ page }) => {

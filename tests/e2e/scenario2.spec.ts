@@ -2,7 +2,7 @@ import { expect, test, type FrameLocator } from "@playwright/test";
 import { createOrder, expectAccount, openBoard } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
 });
 
 async function switchTo(pane: FrameLocator, name: string) {

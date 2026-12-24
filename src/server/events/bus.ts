@@ -45,22 +45,30 @@ export interface NewEvent {
 
 export type Emit = (event: NewEvent) => Promise<void>;
 
+/** 이 트랜잭션에 기록을 남기는 함수 */
+export const emitter =
+  (tx: Queryable): Emit =>
+  async ({ entity, entityId, action, actor, orderId, from, to, reason }) => {
+    await tx.query(
+      `INSERT INTO events (entity, entity_id, order_id, action, from_status, to_status, actor_role, actor_id, reason, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [entity, String(entityId), orderId ?? null, action, from ?? null, to ?? null, actor.role, actor.id, reason ?? null, now()],
+    );
+  };
+
 /**
  * 상태 변경과 변경 기록을 한 트랜잭션으로 저장하고, 저장이 끝난 뒤에만 화면에 알린다.
  * 실패하면 둘 다 되돌리고 알림도 보내지 않는다.
  */
 export async function mutate<T>(db: Db, fn: (tx: Queryable, emit: Emit) => Promise<T>): Promise<T> {
   let changed = false;
-  const result = await db.tx((tx) =>
-    fn(tx, async ({ entity, entityId, action, actor, orderId, from, to, reason }) => {
-      await tx.query(
-        `INSERT INTO events (entity, entity_id, order_id, action, from_status, to_status, actor_role, actor_id, reason, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [entity, String(entityId), orderId ?? null, action, from ?? null, to ?? null, actor.role, actor.id, reason ?? null, now()],
-      );
+  const result = await db.tx((tx) => {
+    const emit = emitter(tx);
+    return fn(tx, async (event) => {
+      await emit(event);
       changed = true;
-    }),
-  );
+    });
+  });
   if (changed) broadcast();
   return result;
 }

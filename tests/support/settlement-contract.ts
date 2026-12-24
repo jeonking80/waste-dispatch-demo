@@ -129,6 +129,13 @@ export function settlementContract(name: string, open: () => Promise<Db>, { roun
       await dispute(me, paid, "NOT_RECEIVED");
       await resolve(paid, "PAYMENT_VOIDED", { paymentId: (await listPayments(db, paid))[0]!.id });
       expect(await settlementOf(paid)).toMatchObject({ status: "UNPAID", accountChanged: true });
+      // 뒤늦게 표시할 때도 기록과 알림을 남기고, 이미 표시한 정산에는 다시 남기지 않는다.
+      const changes = async () => (await listActivity(db, ADMIN, 100, { entities: ["settlement"] })).filter((e) => e.action === "settlement.accountChanged").length;
+      expect(await changes()).toBe(2);
+      expect((await noticesOf(shipper("a"))).at(-1)).toBe("받는 쪽의 계좌가 바뀌었습니다. 지급하기 전에 확인해 주세요.");
+      await dispute(me, paid);
+      await resolve(paid, "NO_GROUND");
+      expect(await changes()).toBe(2);
 
       await send(me, "account.request", {});
       const [again] = await listAccountReviews(db);

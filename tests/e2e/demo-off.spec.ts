@@ -13,8 +13,8 @@ test("시연 모드를 끄면 시연 보드, 칸 로그인, 데모 API가 모두
   for (const path of ["/demo", "/pane/1/login", "/pane/1/api/service/me", "/api/demo/stats"]) {
     expect((await request.get(path)).status(), path).toBe(404);
   }
-  for (const path of ["/api/demo/login", "/api/demo/reset", "/pane/1/api/demo/login"]) {
-    expect((await request.post(path, { data: { accountId: "admin-01" } })).status(), path).toBe(404);
+  for (const path of ["/api/demo/login", "/api/demo/reset", "/api/demo/scenario", "/api/demo/rush", "/pane/1/api/demo/login"]) {
+    expect((await request.post(path, { data: { accountId: "admin-01", id: 1 } })).status(), path).toBe(404);
   }
   expect((await request.get("/login")).status()).toBe(200);
 });

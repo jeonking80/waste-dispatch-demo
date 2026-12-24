@@ -3,7 +3,7 @@ import { nextOpenSlot } from "../../src/domain/schedule";
 import { ACCOUNTS, createOrder, expectAccount, expectListeners, openBoard } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
 });
 
 test("날짜를 바꿨다가 되돌려도 이미 시작한 시간대가 골라진 채 남지 않는다", async ({ page }) => {

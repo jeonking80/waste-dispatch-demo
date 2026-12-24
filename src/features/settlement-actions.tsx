@@ -23,7 +23,7 @@ export function SettlementActions({ settlement: s, payments, role, actions }: Pr
   return (
     <div className="flex flex-col items-stretch gap-3 sm:items-start print:hidden">
       {/* 남은 금액이 바뀌면 입력을 새로 시작한다. */}
-      {actions.includes("settlement.pay") && <PayForm key={`pay-${remaining}`} id={s.id} remaining={remaining} />}
+      {actions.includes("settlement.pay") && <PayForm key={`pay-${remaining}`} id={s.id} remaining={remaining} disputed={s.disputedBy !== null} />}
       {actions.includes("settlement.receive") && (
         <CommandButton role={role} action="settlement.receive" input={{ id: s.id }}>
           {`수령 확인${onBehalf}`}

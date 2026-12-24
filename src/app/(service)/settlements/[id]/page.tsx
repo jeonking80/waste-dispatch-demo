@@ -32,7 +32,8 @@ export default async function Settlement({ params }: { params: Promise<{ id: str
             ["지급 예정일", s.dueOn],
             ["내는 곳", s.payer],
             ["받는 곳", s.payee],
-            ["받을 계좌", s.account],
+            // 끝난 정산은 지급 기록에 실제로 지급한 계좌가 남아 있다.
+            ...(s.status === "COMPLETED" ? [] : ([["받을 계좌", s.account]] as [string, React.ReactNode][])),
             ["운행", `${jobTitle(s)} · ${s.driver}`],
           ]}
         />

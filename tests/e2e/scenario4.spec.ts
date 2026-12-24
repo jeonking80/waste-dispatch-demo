@@ -15,7 +15,7 @@ async function settle(page: Page, id: number, offerId: number) {
 }
 
 async function start(page: Page): Promise<[FrameLocator, FrameLocator, FrameLocator]> {
-  expect((await page.request.post("/api/demo/reset")).status()).toBe(200);
+  expect((await page.request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
   return (await openBoard(page)) as [FrameLocator, FrameLocator, FrameLocator];
 }
 
