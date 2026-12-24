@@ -4,6 +4,7 @@ import type { CommandName } from "@/domain/activity";
 import { now, setClock } from "@/server/clock";
 import { resetDb } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
+import { listNominees } from "@/server/matching";
 import { listAccountReviews, listSettlements } from "@/server/queries";
 import { expireOrders } from "@/server/sweep";
 import { ADMIN, MORNING, NORMAL, ORDER, START, driver, flowSetup, shipper } from "./flow-setup";
@@ -134,20 +135,25 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
             );
           const onMoney = await settlementSteps(pick);
           const onDispatch = () => {
-            const { id, driver_id, status } = pick(dispatches);
-            const [action, who, body] = pick(STEPS[status]!);
+            // 아직 한 번도 성공하지 않은 일이 있으면 먼저 고른다. 드문 일이 우연히 빠지지 않게 한다.
+            const waiting = dispatches.filter(({ status }) => STEPS[status]!.some(([action]) => !done.has(action)));
+            const { id, driver_id, status } = pick(waiting.length ? waiting : dispatches);
+            const steps = STEPS[status]!.filter(([action]) => !done.has(action));
+            const [action, who, body] = pick(steps.length ? steps : STEPS[status]!);
             return run(who === "driver" ? as(driver_id) : who, action, { id, ...body });
           };
           const onOffer = (action: CommandName) => {
             const { id, driver_id } = pick(offers);
             return run(as(driver_id), action, { id });
           };
+          // 지정할 수 있는 기사와 아무 기사를 섞는다. 아무 기사만 고르면 이미 제안을 받은 기사여서 거의 모두 거부된다.
+          const nominees = (await Promise.all(orders.map(async (id) => (await listNominees(db, id)).map((n) => ({ id, driverId: n.id }))))).flat();
           const anyDriver = () => `driver-${pick(["01", "02", "03", "04", "05"])}`;
           const actions: (() => Promise<unknown>)[] = Array.from({ length: 12 }, () =>
             pick([
               ...(offers.length ? [...Array(5).fill(() => onOffer("offer.accept")), () => onOffer("offer.decline")] : []),
               ...(dispatches.length ? Array(8).fill(onDispatch) : []),
-              () => run(ADMIN, "order.reassign", { id: pick(orders), driverId: anyDriver() }),
+              () => run(ADMIN, "order.reassign", nominees.length && pick([true, false]) ? pick(nominees) : { id: pick(orders), driverId: anyDriver() }),
               () => run(as(anyDriver()), pick(["vehicle.startBreak", "vehicle.endBreak"] as const), {}),
               ...(step < 8 ? [() => run(shipper("a"), "order.create", { ...ORDER, count: pick([1, 2]), slot: pick([1, 2]) })] : []),
               ...(step > 5 ? [() => run(shipper("a"), "order.close", { id: pick(orders) }), () => run(ADMIN, "order.cancel", { id: pick(orders), reason: "WRONG_ENTRY" })] : []),
@@ -155,6 +161,7 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
               () => expireOrders(db),
             ]),
           );
+          if (nominees.length && !done.has("order.reassign")) actions.push(() => run(ADMIN, "order.reassign", pick(nominees)));
           await Promise.all(actions.map((act) => act()));
 
           const rows = await db.query<{ status: string; close_reason: string | null; upcoming: boolean; remaining: number; seats: number; live: number; unfinished: number; pending: number }>(
