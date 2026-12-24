@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import type { Role } from "@/domain/actor";
 import { TONNAGES, WASTE_TYPES } from "@/domain/catalog";
 import { SLOTS, SLOT_IDS, hasStarted, type Slot } from "@/domain/schedule";
 import type { Site } from "@/server/queries";
 import { FIELD, PRIMARY_BUTTON } from "@/ui/styles";
+import { orderPath } from "./order-path";
 import { useCommand } from "@/ui/use-command";
 
 interface Props {
+  role: Role;
   loading: Site[];
   unloading: Site[];
   /** 등록할 수 있는 가장 가까운 시간대 */
@@ -30,8 +33,8 @@ const siteOptions = (sites: Site[]) =>
     </option>
   ));
 
-export function OrderForm({ loading, unloading, first }: Props) {
-  const { run, busy, error } = useCommand("shipper", "order.create");
+export function OrderForm({ role, loading, unloading, first }: Props) {
+  const { run, busy, error } = useCommand(role, "order.create");
   const [date, setDate] = useState(first.date);
   const [chosen, setChosen] = useState(first.slot);
   // 날짜를 바꾸거나 화면을 열어 둔 사이에 고른 시간대가 지났으면 가장 가까운 시간대로 바꾼다.
@@ -53,7 +56,7 @@ export function OrderForm({ loading, unloading, first }: Props) {
         fare: number("fare"),
         count: number("count"),
       },
-      (id) => `/orders/${id}`,
+      (id) => orderPath(role, id as number),
     );
   }
 

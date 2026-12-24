@@ -35,6 +35,11 @@ export function StatusBadge<E extends Entity>({ entity, status }: { entity: E; s
   );
 }
 
+/** 상태가 아니라 표시만 하는 것. 예: 배차 지연 */
+export function Flag({ children }: { children: React.ReactNode }) {
+  return <span className="shrink-0 rounded border border-red-800 px-2 py-0.5 text-sm font-medium whitespace-nowrap text-red-800">{children}</span>;
+}
+
 export function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
   return (
     <section className="space-y-3" aria-label={title}>

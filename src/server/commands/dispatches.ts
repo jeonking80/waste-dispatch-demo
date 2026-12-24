@@ -3,7 +3,8 @@ import { judgeReport, virtualPosition, type Evidence, type ReportLocation } from
 import { addDays, kstDate } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import { now } from "../clock";
-import { finishIfDone } from "./orders";
+import { reassign } from "./offers";
+import { expireIfStarted, finishIfDone, reopenIfVacant } from "./orders";
 import type { Context } from "./perform";
 import { transition } from "./transition";
 
@@ -30,6 +31,19 @@ export async function reportDispatch(context: Context, actor: Actor, id: number,
     },
   });
   return to;
+}
+
+/**
+ * 확정된 배차를 취소하고 빈자리를 되돌린다. 그 뒤는 전이표가 정한다.
+ * 시작 시각 전이면 다시 모집해 재배정하고, 지났거나 직접 마감한 주문이면 그대로 두거나 종료한다.
+ */
+export async function cancelDispatch(context: Context, actor: Actor, id: number, reason: string | null): Promise<void> {
+  const { orderId } = await transition(context, { action: "dispatch.cancel", actor, id, reason });
+  await context.tx.query("UPDATE orders SET remaining_count = remaining_count + 1 WHERE id = $1", [orderId]);
+  await reopenIfVacant(context, orderId);
+  await expireIfStarted(context, orderId);
+  await reassign(context, orderId);
+  await finishIfDone(context, orderId);
 }
 
 /** 정산 확정. 정산 1건과 운송료 원장을 만들고, 남은 배차가 없으면 주문을 종료한다. */

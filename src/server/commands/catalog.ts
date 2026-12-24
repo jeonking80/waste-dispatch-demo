@@ -1,16 +1,19 @@
 import type { Actor } from "@/domain/actor";
 import type { Scope } from "@/domain/accounts";
 import { EVIDENCE_LABELS, type Evidence, type ReportLocation } from "@/domain/report";
+import type { CommandName } from "@/domain/activity";
 import type { Action } from "@/domain/transitions";
-import { reportDispatch, settleDispatch } from "./dispatches";
+import { cancelDispatch, reportDispatch, settleDispatch } from "./dispatches";
 import { CommandError } from "./error";
-import { acceptOffer, createOrder } from "./orders";
+import { acceptOffer, declineOffer, nominate } from "./offers";
+import { cancelOrder, closeOrder, createOrder } from "./orders";
+import { readNotices, setBreak } from "./personal";
 import type { Context, Json } from "./perform";
 import { paySettlement } from "./settlements";
 import { transition } from "./transition";
 
 type Body = Record<string, unknown>;
-type Handler = (context: Context, actor: Actor, body: Body) => Promise<Json>;
+type Handler = (context: Context, actor: Actor, body: Body) => Promise<Json | void>;
 
 const invalid = () => new CommandError("INVALID", "요청 형식이 올바르지 않습니다.");
 
@@ -24,6 +27,9 @@ function text(value: unknown): string {
   return value;
 }
 
+/** 사유는 고르지 않으면 보내지 않는다. 필요한지와 목록에 있는지는 전이표가 판단한다. */
+const reasonOf = (body: Body): string | null => (body.reason == null ? null : text(body.reason));
+
 /** 상태만 바꾸면 되는 행동 */
 const simple =
   (action: Action): Handler =>
@@ -32,21 +38,30 @@ const simple =
 
 const LOCATIONS: ReportLocation[] = ["ARRIVED", "AWAY", "FAILED"];
 
+/** 배출자와 관리자가 똑같이 하는 일. 누구의 주문까지 할 수 있는지는 전이표가 정한다. */
+const SHARED = {
+  "order.create": (context, actor, b) =>
+    createOrder(context, actor, {
+      loadingSiteId: text(b.loadingSiteId),
+      unloadingSiteId: text(b.unloadingSiteId),
+      wasteType: text(b.wasteType),
+      tonnage: int(b.tonnage),
+      date: text(b.date),
+      slot: int(b.slot),
+      fare: int(b.fare),
+      count: int(b.count),
+    }),
+  "order.close": (context, actor, b) => closeOrder(context, actor, int(b.id)),
+  "order.cancel": (context, actor, b) => cancelOrder(context, actor, int(b.id), reasonOf(b)),
+  "dispatch.cancel": (context, actor, b) => cancelDispatch(context, actor, int(b.id), reasonOf(b)),
+} satisfies Partial<Record<CommandName, Handler>>;
+
 /** 화면에서 부를 수 있는 업무 명령. 서비스와 관리자를 나누고, 여기에 없는 행동은 없는 주소로 답한다. */
-export const COMMANDS: Record<Scope, Partial<Record<Action, Handler>>> = {
+export const COMMANDS: Record<Scope, Partial<Record<CommandName, Handler>>> = {
   service: {
-    "order.create": (context, actor, b) =>
-      createOrder(context, actor, {
-        loadingSiteId: text(b.loadingSiteId),
-        unloadingSiteId: text(b.unloadingSiteId),
-        wasteType: text(b.wasteType),
-        tonnage: int(b.tonnage),
-        date: text(b.date),
-        slot: int(b.slot),
-        fare: int(b.fare),
-        count: int(b.count),
-      }),
+    ...SHARED,
     "offer.accept": (context, actor, b) => acceptOffer(context, actor, int(b.id)),
+    "offer.decline": (context, actor, b) => declineOffer(context, actor, int(b.id), reasonOf(b)),
     "dispatch.start": simple("dispatch.start"),
     "dispatch.report": (context, actor, b) => {
       const location = LOCATIONS.find((l) => l === b.location);
@@ -56,8 +71,13 @@ export const COMMANDS: Record<Scope, Partial<Record<Action, Handler>>> = {
     "dispatch.confirm": simple("dispatch.confirm"),
     "settlement.pay": (context, actor, b) => paySettlement(context, actor, int(b.id), int(b.amount)),
     "settlement.receive": simple("settlement.receive"),
+    "vehicle.startBreak": (context, actor) => setBreak(context, actor, true),
+    "vehicle.endBreak": (context, actor) => setBreak(context, actor, false),
+    "notification.read": (context, actor, b) => readNotices(context, actor, int(b.upTo)),
   },
   admin: {
+    ...SHARED,
+    "order.reassign": (context, actor, b) => nominate(context, actor, int(b.id), text(b.driverId)),
     "dispatch.settle": (context, actor, b) => settleDispatch(context, actor, int(b.id)),
   },
 };

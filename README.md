@@ -46,3 +46,4 @@ TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify
 - `docs/02_m0_results.md`: M0 기술 검증 결과
 - `docs/03_m1_results.md`: M1 결과와 다음 단계가 따라야 할 방식
 - `docs/04_m2_results.md`: M2 결과와 중간 점검에서 볼 것
+- `docs/05_m3_results.md`: M3 결과와 설계안에 없어서 정한 것

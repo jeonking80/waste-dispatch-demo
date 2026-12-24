@@ -1,12 +1,10 @@
-import type { Actor } from "@/domain/actor";
-import { SYSTEM } from "@/domain/actor";
-import { TONNAGES, WASTE_TYPES, ZONES, adjacentZones, type WasteType, type Zone } from "@/domain/catalog";
+import { SYSTEM, type Actor } from "@/domain/actor";
+import { TONNAGES, WASTE_TYPES } from "@/domain/catalog";
 import { SLOTS, slotTimes, type Slot } from "@/domain/schedule";
-import type { Status } from "@/domain/status";
 import { refusal, type Action } from "@/domain/transitions";
 import { now } from "../clock";
-import type { Queryable } from "../db/types";
 import { CommandError } from "./error";
+import { closeOffers, sendOffers } from "./offers";
 import type { Context } from "./perform";
 import { create, lockAndLoad, transition } from "./transition";
 
@@ -66,86 +64,45 @@ export async function createOrder(context: Context, actor: Actor, input: OrderIn
       return { id: row!.id, orderId: row!.id };
     },
   });
-  await sendOffers(tx, id);
+  await sendOffers(context, id);
   return id;
 }
 
-interface OrderRow {
-  id: number;
-  zone: Zone;
-  tonnage: number;
-  waste_type: WasteType;
-  starts_at: Date;
-  ends_at: Date;
-  remaining_count: number;
-}
-
-/** 조건에 맞고, 이 주문의 제안을 받은 적이 없는 기사 */
-async function candidates(tx: Queryable, order: OrderRow, zones: readonly Zone[]): Promise<string[]> {
-  const rows = await tx.query<{ id: string }>(
-    `SELECT u.id FROM users u JOIN vehicles v ON v.driver_id = u.id
-     WHERE u.role = 'driver' AND u.approval = 'APPROVED' AND NOT v.on_break
-       AND v.zones && $1 AND v.tonnage = $2 AND $3 = ANY (v.waste_types)
-       AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = $4 AND f.driver_id = u.id)
-       AND NOT EXISTS (SELECT 1 FROM dispatches d WHERE d.vehicle_id = v.id AND d.status IN ('CONFIRMED', 'IN_PROGRESS')
-                         AND d.during && tstzrange($5, $6))
-     ORDER BY u.id`,
-    [zones, order.tonnage, order.waste_type, order.id, order.starts_at, order.ends_at],
-  );
-  return rows.map((r) => r.id);
-}
-
-/** 같은 권역의 기사가 남은 대수보다 적으면 인접 권역까지 넓혀 제안한다. */
-async function sendOffers(tx: Queryable, orderId: number): Promise<void> {
-  const [order] = await tx.query<OrderRow>(
-    `SELECT o.id, s.zone, o.tonnage, o.waste_type, o.starts_at, o.ends_at, o.remaining_count
-     FROM orders o JOIN sites s ON s.id = o.loading_site_id WHERE o.id = $1`,
-    [orderId],
-  );
-  const { zone, remaining_count: remaining } = order!;
-  let drivers = await candidates(tx, order!, ZONES.filter((z) => z === zone));
-  if (drivers.length < remaining) drivers = await candidates(tx, order!, [zone, ...adjacentZones(zone)]);
-  for (const driver of drivers) {
-    await tx.query(
-      `INSERT INTO offers (order_id, driver_id, round, status, created_at)
-       VALUES ($1, $2, (SELECT coalesce(max(round), 0) + 1 FROM offers WHERE order_id = $1 AND driver_id = $2), 'PENDING', $3)`,
-      [orderId, driver, now()],
-    );
-  }
-}
-
-/** 제안을 수락해 배차를 확정한다. 자리 차감, 배차 생성, 기록을 한 번에 처리하고 하나라도 실패하면 모두 되돌린다. */
-export async function acceptOffer(context: Context, actor: Actor, offerId: number): Promise<number> {
-  const { tx } = context;
-  const { orderId } = await transition(context, { action: "offer.accept", actor, id: offerId });
-  const [order] = await tx.query<{ remaining_count: number }>(
-    "UPDATE orders SET remaining_count = remaining_count - 1 WHERE id = $1 RETURNING remaining_count",
-    [orderId],
-  );
-  // 주문이 달라도 같은 차량의 확정은 차례로 처리한다. 겹침 제약만으로는 동시에 저장할 때 서로 기다리다 교착이 날 수 있다.
-  await tx.query("SELECT 1 FROM vehicles WHERE driver_id = $1 FOR UPDATE", [actor.id]);
-  const initial: Status<"dispatch"> = "CONFIRMED";
-  const [dispatch] = await tx.query<{ id: number }>(
-    `INSERT INTO dispatches (order_id, offer_id, driver_id, vehicle_id, during, fare, tonnage, waste_type, payee_org_id, status, created_at)
-     SELECT o.id, $2, u.id, v.id, tstzrange(o.starts_at, o.ends_at), o.fare, o.tonnage, o.waste_type, u.org_id, $4, $5
-     FROM orders o, users u JOIN vehicles v ON v.driver_id = u.id WHERE o.id = $1 AND u.id = $3 RETURNING id`,
-    [orderId, offerId, actor.id, initial, now()],
-  );
-  if (order!.remaining_count === 0) {
-    await transition(context, { action: "order.fill", actor: SYSTEM, id: orderId });
-    await closeOffers(context, orderId);
-  }
-  return dispatch!.id;
-}
-
-async function closeOffers(context: Context, orderId: number): Promise<void> {
-  const pending = await context.tx.query<{ id: number }>("SELECT id FROM offers WHERE order_id = $1 AND status = 'PENDING' ORDER BY id", [orderId]);
-  for (const { id } of pending) await transition(context, { action: "offer.close", actor: SYSTEM, id });
+/** 시스템이 하는 주문 처리. 전이표가 허용할 때만 하고, 했는지를 돌려준다. */
+async function advance(context: Context, action: Extract<Action, "order.reopen" | "order.expire" | "order.finish">, id: number): Promise<boolean> {
+  const { status, facts } = await lockAndLoad(context.tx, "order", id);
+  if (refusal(action, SYSTEM, status, facts)) return false;
+  await transition(context, { action, actor: SYSTEM, id });
+  return true;
 }
 
 /** 모든 배차가 끝났으면 주문을 종료한다. */
-export async function finishIfDone(context: Context, orderId: number): Promise<void> {
-  const action: Action = "order.finish";
-  const { status, facts } = await lockAndLoad(context.tx, "order", orderId);
-  if (!refusal(action, SYSTEM, status, facts)) await transition(context, { action, actor: SYSTEM, id: orderId });
+export const finishIfDone = (context: Context, id: number) => advance(context, "order.finish", id);
+
+/** 정원이 차서 마감된 주문에 빈자리가 생기면 다시 모집한다. */
+export const reopenIfVacant = (context: Context, id: number) => advance(context, "order.reopen", id);
+
+/** 운행 시작 시각이 지난 주문의 모집을 마감한다. */
+export async function expireIfStarted(context: Context, id: number): Promise<void> {
+  if (await advance(context, "order.expire", id)) await afterClose(context, id);
+}
+
+/** 남은 제안을 마감한다. 확정된 배차가 하나도 없으면 주문도 끝난다. */
+async function afterClose(context: Context, id: number): Promise<void> {
+  await closeOffers(context, id);
+  await finishIfDone(context, id);
+}
+
+/** 빈자리를 포기하고 모집을 마감한다. 이후 배차가 취소돼도 다시 열지 않는다. */
+export async function closeOrder(context: Context, actor: Actor, id: number): Promise<void> {
+  await transition(context, { action: "order.close", actor, id });
+  await afterClose(context, id);
+}
+
+/** 주문을 취소한다. 확정된 배차도 함께 취소하고 다시 배정하지 않는다. */
+export async function cancelOrder(context: Context, actor: Actor, id: number, reason: string | null): Promise<void> {
+  await transition(context, { action: "order.cancel", actor, id, reason });
+  await closeOffers(context, id);
+  const confirmed = await context.tx.query<{ id: number }>("SELECT id FROM dispatches WHERE order_id = $1 AND status = 'CONFIRMED' ORDER BY id", [id]);
+  for (const dispatch of confirmed) await transition(context, { action: "dispatch.cancelWithOrder", actor: SYSTEM, id: dispatch.id });
 }

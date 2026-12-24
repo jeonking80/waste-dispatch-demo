@@ -12,6 +12,7 @@ export default async function NewOrder() {
   return (
     <Page title="주문 등록">
       <OrderForm
+        role="shipper"
         loading={await listLoadingSites(db, account.orgId)}
         unloading={await listUnloadingSites(db)}
         first={nextOpenSlot(now())}

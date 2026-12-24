@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { LOGIN, scopeOf, type Account, type Scope } from "@/domain/accounts";
+import { HOME, LOGIN, scopeOf, type Account, type Scope } from "@/domain/accounts";
 import { PANE_HEADER, isPane, panePrefix, type Pane } from "@/domain/pane";
 import { ACCOUNT_COLUMNS } from "./accounts";
 import { now } from "./clock";
@@ -63,6 +63,14 @@ async function accountOf(scope: Scope, token: string): Promise<Account | null> {
   );
   // 세션이 어느 쪽 것인지와 별개로, 계정의 역할이 그쪽에 맞는지도 확인한다.
   return account && scopeOf(account.role) === scope ? account : null;
+}
+
+/**
+ * 이미 로그인했으면 그 계정의 첫 화면으로 보낸다. 다른 탭에서 계정을 바꾸는 순간에 화면을 다시 조회하면
+ * 지워진 이전 로그인으로 조회해 계정 선택 화면으로 오는데, 새 로그인이 있으므로 여기 머물 이유가 없다.
+ */
+export async function leaveLogin(scope: Scope): Promise<void> {
+  if (await currentAccount(scope)) redirect(panePrefix(await currentPane()) + HOME[scope]);
 }
 
 /** 로그인한 계정. 로그인하지 않았으면 같은 칸의 계정 선택 화면으로 보낸다. */

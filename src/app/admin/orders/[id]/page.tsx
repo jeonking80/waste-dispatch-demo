@@ -1,0 +1,76 @@
+import { notFound } from "next/navigation";
+import { vacancyProblem } from "@/domain/transitions";
+import { reasonLabel } from "@/domain/reasons";
+import { History } from "@/features/history";
+import { JobFacts, jobTitle } from "@/features/job";
+import { NominateForm } from "@/features/nominate-form";
+import { DispatchItem, OrderActions } from "@/features/order-actions";
+import { seatsText } from "@/features/order-card";
+import { now } from "@/server/clock";
+import { allowedActions } from "@/server/commands/transition";
+import { listNominees } from "@/server/matching";
+import { pageContext, pageId } from "@/server/page";
+import { findOrder, listDispatches, listHistory, listOrderOffers } from "@/server/queries";
+import { CardList, Flag, Page, Section, StatusBadge } from "@/ui/parts";
+
+export default async function AdminOrder({ params }: { params: Promise<{ id: string }> }) {
+  const { actor, db } = await pageContext("admin");
+  const id = await pageId(params);
+  const order = (await findOrder(db, actor, id)) ?? notFound();
+  const dispatches = await listDispatches(db, actor, id);
+  const actions = await Promise.all(dispatches.map((d) => allowedActions(db, actor, "dispatch", d.id)));
+  const offers = await listOrderOffers(db, id);
+  const vacant = !vacancyProblem({ now: now(), startsAt: order.startsAt, orderStatus: order.status, remaining: order.remaining });
+  return (
+    <Page
+      title={`주문 ${id}번`}
+      aside={
+        <span className="flex gap-2">
+          {order.delayed && <Flag>배차 지연</Flag>}
+          <StatusBadge entity="order" status={order.status} />
+        </span>
+      }
+    >
+      <Section title={jobTitle(order)}>
+        <JobFacts
+          job={order}
+          extra={[
+            ["배차", seatsText(order)],
+            ["배출자", order.shipper],
+            ["등록", order.source === "PHONE" ? "전화 대행" : "배출자 직접"],
+          ]}
+        />
+        <OrderActions order={order} role="admin" actions={await allowedActions(db, actor, "order", id)} />
+      </Section>
+
+      <Section title="배차 현황" count={dispatches.length}>
+        <CardList empty="아직 수락한 기사가 없습니다.">
+          {dispatches.map((d, i) => (
+            <DispatchItem key={d.id} dispatch={d} role="admin" actions={actions[i]!} />
+          ))}
+        </CardList>
+      </Section>
+
+      {vacant && (
+        <Section title="기사 지정">
+          <NominateForm orderId={id} nominees={await listNominees(db, id)} />
+        </Section>
+      )}
+
+      <Section title="보낸 제안" count={offers.length}>
+        {offers.length === 0 && <p className="text-stone-600">조건에 맞는 기사가 없어 보낸 제안이 없습니다.</p>}
+        <ul className="space-y-2">
+          {offers.map((o) => (
+            <li key={o.id} className="flex items-center justify-between gap-3">
+              <span>
+                {o.driver} · {o.round}차{o.reason && ` · ${reasonLabel("offer.decline", o.reason)}`}
+              </span>
+              <StatusBadge entity="offer" status={o.status} />
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <History entries={await listHistory(db, actor, id)} />
+    </Page>
+  );
+}

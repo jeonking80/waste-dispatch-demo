@@ -6,6 +6,8 @@ import { defineConfig } from "@playwright/test";
 // 시험 서버는 늘 빈 데이터로 시작하고, 개발용 데이터 폴더는 건드리지 않는다.
 process.env.WDD_E2E_ROOT ??= fs.mkdtempSync(path.join(os.tmpdir(), "wdd-e2e-"));
 const root = process.env.WDD_E2E_ROOT;
+// 포트를 달리하면 --shard로 나눈 묶음을 동시에 실행할 수 있다.
+const port = Number(process.env.WDD_E2E_PORT ?? 3210);
 
 const server = (port: number, demoMode: string) => ({
   command: `npx next start -p ${port}`,
@@ -21,8 +23,8 @@ export default defineConfig({
   reporter: "list",
   use: { trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [
-    { name: "demo-on", testMatch: ["panes.spec.ts", "scenario*.spec.ts", "review-*.spec.ts"], use: { baseURL: "http://localhost:3210" } },
-    { name: "demo-off", testMatch: "demo-off.spec.ts", use: { baseURL: "http://localhost:3211" } },
+    { name: "demo-on", testMatch: ["panes.spec.ts", "scenario*.spec.ts", "review-*.spec.ts", "exceptions.spec.ts"], use: { baseURL: `http://localhost:${port}` } },
+    { name: "demo-off", testMatch: "demo-off.spec.ts", use: { baseURL: `http://localhost:${port + 1}` } },
   ],
-  webServer: [server(3210, "on"), server(3211, "off")],
+  webServer: [server(port, "on"), server(port + 1, "off")],
 });

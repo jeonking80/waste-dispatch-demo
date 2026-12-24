@@ -142,11 +142,11 @@ describe("사유", () => {
     expect(ACTIONS.filter((a) => ruleOf(a).reason === "optional")).toEqual(["offer.decline"]);
     for (const action of ACTIONS) {
       const { reason } = ruleOf(action);
-      expect(reasonRefusal(action, null) === null, action).toBe(reason !== "required");
-      for (const bad of ["직접 입력한 글", "", "toString", "constructor"]) expect(reasonRefusal(action, bad)?.code, action).toBe("INVALID_REASON");
+      expect(reasonRefusal(action, null, ACTORS["관리자"]) === null, action).toBe(reason !== "required");
+      for (const bad of ["직접 입력한 글", "", "toString", "constructor"]) expect(reasonRefusal(action, bad, ACTORS["관리자"])?.code, action).toBe("INVALID_REASON");
       const listed = Object.keys((REASONS as Record<string, object>)[action] ?? {});
       expect(listed.length > 0, action).toBe(Boolean(reason));
-      for (const good of listed) expect(reasonRefusal(action, good), action).toBeNull();
+      for (const good of listed) expect(reasonRefusal(action, good, ACTORS["관리자"]), action).toBeNull();
     }
   });
 });

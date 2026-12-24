@@ -50,7 +50,7 @@ export async function ShipperHome({ db, actor }: { db: Db; actor: Actor }) {
       <Section title="진행 중 주문" count={orders.length}>
         <CardList empty="진행 중인 주문이 없습니다. 주문을 등록하면 조건에 맞는 기사에게 제안을 보냅니다.">
           {orders.map((o) => (
-            <OrderCard key={o.orderId} order={o} />
+            <OrderCard key={o.orderId} order={o} role="shipper" />
           ))}
         </CardList>
       </Section>

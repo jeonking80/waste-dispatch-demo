@@ -2,7 +2,7 @@ import type { Actor } from "@/domain/actor";
 import type { WasteType, Zone } from "@/domain/catalog";
 import type { Slot } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
-import type { Action } from "@/domain/transitions";
+import type { Activity } from "@/domain/activity";
 import type { Queryable } from "./db/types";
 import { visibleDispatches, visibleHistory, visibleOrders, visibleSettlements } from "./visibility";
 
@@ -30,9 +30,13 @@ export interface OrderSummary extends Job {
   status: Status<"order">;
   required: number;
   remaining: number;
+  source: "DIRECT" | "PHONE";
+  /** 배차 지연: 빈자리가 있는데 답을 기다리는 제안이 없다. 설계안 2-4 */
+  delayed: boolean;
 }
 
-const ORDER = `${JOB}, o.status, o.required_count AS required, o.remaining_count AS remaining`;
+const ORDER = `${JOB}, o.status, o.required_count AS required, o.remaining_count AS remaining, o.source,
+  o.status = 'OPEN' AND o.remaining_count > 0 AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING') AS delayed`;
 
 export function listOrders(db: Queryable, actor: Actor): Promise<OrderSummary[]> {
   const { sql, key } = visibleOrders(actor);
@@ -50,6 +54,9 @@ export interface DispatchSummary extends Job {
   status: Status<"dispatch">;
   driver: string;
   vehicle: string;
+  offerId: number;
+  /** 이 배차가 대신한 배차의 기사 */
+  replaced: string | null;
   payee: string;
 }
 
@@ -57,7 +64,8 @@ export interface DispatchSummary extends Job {
 export function listDispatches(db: Queryable, actor: Actor, orderId: number | null = null): Promise<DispatchSummary[]> {
   const { sql, key } = visibleDispatches(actor);
   return db.query(
-    `SELECT ${JOB}, d.id, d.status, u.name AS driver, d.vehicle_id AS vehicle, coalesce(p.name, u.name) AS payee
+    `SELECT ${JOB}, d.id, d.status, u.name AS driver, d.vehicle_id AS vehicle, d.offer_id AS "offerId", coalesce(p.name, u.name) AS payee,
+       (SELECT ru.name FROM dispatches r JOIN users ru ON ru.id = r.driver_id WHERE r.id = d.replaces_id) AS replaced
      FROM ${JOB_FROM} JOIN dispatches d ON d.order_id = o.id JOIN users u ON u.id = d.driver_id
        LEFT JOIN organizations p ON p.id = d.payee_org_id
      WHERE ${sql} AND ($2::int IS NULL OR o.id = $2) ORDER BY o.starts_at, d.id`,
@@ -125,21 +133,79 @@ export function listPayments(db: Queryable, settlementId: number): Promise<Payme
 
 export interface HistoryEntry {
   id: number;
-  action: Action;
+  orderId: number | null;
+  action: Activity;
   to: Status | null;
   actor: string | null;
   reason: string | null;
   at: Date;
 }
 
+const HISTORY = `SELECT e.id, e.order_id AS "orderId", e.action, e.to_status AS "to", u.name AS actor, e.reason, e.created_at AS at
+  FROM events e LEFT JOIN users u ON u.id = e.actor_id`;
+
 /** 주문의 진행 기록. 제안이 마감된 기록은 기사 수만큼 생기므로 뺀다. */
 export function listHistory(db: Queryable, actor: Actor, orderId: number): Promise<HistoryEntry[]> {
   const { sql, key } = visibleHistory(actor);
-  return db.query(
-    `SELECT e.id, e.action, e.to_status AS "to", u.name AS actor, e.reason, e.created_at AS at
-     FROM events e LEFT JOIN users u ON u.id = e.actor_id WHERE ${sql} AND e.order_id = $2 AND e.action <> 'offer.close' ORDER BY e.id`,
-    [key, orderId],
+  return db.query(`${HISTORY} WHERE ${sql} AND e.order_id = $2 AND e.action <> 'offer.close' ORDER BY e.id`, [key, orderId]);
+}
+
+/** 최근 활동. 새것부터 */
+export function listActivity(db: Queryable, actor: Actor, limit: number): Promise<HistoryEntry[]> {
+  const { sql, key } = visibleHistory(actor);
+  return db.query(`${HISTORY} WHERE ${sql} AND e.action <> 'offer.close' ORDER BY e.id DESC LIMIT $2`, [key, limit]);
+}
+
+export interface OrderOffer {
+  id: number;
+  driver: string;
+  round: number;
+  status: Status<"offer">;
+  reason: string | null;
+}
+
+/** 주문의 모든 제안. 관리자 화면에서만 쓴다. */
+export const listOrderOffers = (db: Queryable, orderId: number): Promise<OrderOffer[]> =>
+  db.query(
+    `SELECT f.id, u.name AS driver, f.round, f.status, f.decline_reason AS reason
+     FROM offers f JOIN users u ON u.id = f.driver_id WHERE f.order_id = $1 ORDER BY f.id`,
+    [orderId],
   );
+
+export interface Notice {
+  id: number;
+  orderId: number | null;
+  message: string;
+  at: Date;
+  read: boolean;
+}
+
+export const listNotices = (db: Queryable, userId: string): Promise<Notice[]> =>
+  db.query(
+    `SELECT id, order_id AS "orderId", message, created_at AS at, read_at IS NOT NULL AS read
+     FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT 50`,
+    [userId],
+  );
+
+export async function countUnread(db: Queryable, userId: string): Promise<number> {
+  const [row] = await db.query<{ n: number }>("SELECT count(*) AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL", [userId]);
+  return row!.n;
+}
+
+export interface Vehicle {
+  id: string;
+  tonnage: number;
+  wasteTypes: WasteType[];
+  zones: Zone[];
+  onBreak: boolean;
+}
+
+export async function findVehicle(db: Queryable, driverId: string): Promise<Vehicle | null> {
+  const [row] = await db.query<Vehicle>(
+    'SELECT id, tonnage, waste_types AS "wasteTypes", zones, on_break AS "onBreak" FROM vehicles WHERE driver_id = $1',
+    [driverId],
+  );
+  return row ?? null;
 }
 
 export interface Site {
@@ -150,5 +216,9 @@ export interface Site {
 
 export const listLoadingSites = (db: Queryable, orgId: string | null): Promise<Site[]> =>
   db.query("SELECT id, name, zone FROM sites WHERE kind = 'LOADING' AND org_id = $1 ORDER BY id", [orgId]);
+
+/** 전화 대행 등록에서 고를 모든 상차 현장. 이름 앞에 업체를 붙인다. */
+export const listAllLoadingSites = (db: Queryable): Promise<Site[]> =>
+  db.query("SELECT s.id, g.name || ' · ' || s.name AS name, s.zone FROM sites s JOIN organizations g ON g.id = s.org_id WHERE s.kind = 'LOADING' ORDER BY s.id");
 
 export const listUnloadingSites = (db: Queryable): Promise<Site[]> => db.query("SELECT id, name, zone FROM sites WHERE kind = 'UNLOADING' ORDER BY id");

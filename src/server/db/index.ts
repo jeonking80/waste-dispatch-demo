@@ -1,5 +1,6 @@
 import { dataDir } from "../config";
 import { migrate } from "./migrate";
+import { startSweep } from "../sweep";
 import { openPglite } from "./pglite";
 import { seedIfEmpty } from "./reset";
 import type { Db } from "./types";
@@ -31,5 +32,6 @@ async function open(): Promise<Db> {
     throw error;
   }
   store.__wddDbOpens = dbOpenCount() + 1;
+  startSweep(db);
   return db;
 }

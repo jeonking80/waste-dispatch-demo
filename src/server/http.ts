@@ -1,5 +1,5 @@
 import { actorOf, type Scope } from "@/domain/accounts";
-import type { Action } from "@/domain/transitions";
+import type { CommandName } from "@/domain/activity";
 import { COMMANDS } from "./commands/catalog";
 import { isDemoMode } from "./config";
 import { getDb } from "./db";
@@ -48,7 +48,7 @@ export const commandHandler = (scope: Scope) => async (request: Request, { param
   const account = await currentAccount(scope);
   if (!account) return unauthorized();
   const { action } = await params;
-  const command = Object.hasOwn(COMMANDS[scope], action) ? COMMANDS[scope][action as Action] : undefined;
+  const command = Object.hasOwn(COMMANDS[scope], action) ? COMMANDS[scope][action as CommandName] : undefined;
   if (!command) return notFound();
 
   const body: unknown = await request.json().catch(() => null);

@@ -184,8 +184,8 @@ export function refusal(action: Action, actor: Actor, status: Status | null, fac
 }
 
 /** 사유는 정해진 목록에서만 고른다. 자유 입력으로 실제 정보가 들어가는 것을 막는다. */
-export function reasonRefusal(action: Action, reason: string | null): Refusal | null {
+export function reasonRefusal(action: Action, reason: string | null, actor: Actor): Refusal | null {
   const { reason: need } = ruleOf(action);
   if (reason === null) return need === "required" ? { code: "INVALID_REASON", message: "사유를 골라 주세요." } : null;
-  return need && isKnownReason(action, reason) ? null : { code: "INVALID_REASON", message: "목록에 없는 사유입니다." };
+  return need && isKnownReason(action, reason, actor.role) ? null : { code: "INVALID_REASON", message: "목록에 없는 사유입니다." };
 }

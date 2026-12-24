@@ -17,8 +17,15 @@ export const REASONS = {
 
 export type ReasonKey = keyof typeof REASONS;
 
-export function reasonsFor(action: string): Record<string, string> {
-  return Object.hasOwn(REASONS, action) ? REASONS[action as ReasonKey] : {};
+/** 한 역할만 고를 수 있는 사유 */
+const ONLY: Record<string, string> = { "dispatch.cancel/ADMIN_DECISION": "admin" };
+
+export const reasonLabel = (action: string, reason: string): string | undefined =>
+  Object.hasOwn(REASONS, action) ? (REASONS[action as ReasonKey] as Record<string, string>)[reason] : undefined;
+
+export function reasonsFor(action: string, role: string): Record<string, string> {
+  const reasons: Record<string, string> = Object.hasOwn(REASONS, action) ? REASONS[action as ReasonKey] : {};
+  return Object.fromEntries(Object.entries(reasons).filter(([reason]) => (ONLY[`${action}/${reason}`] ?? role) === role));
 }
 
-export const isKnownReason = (action: string, reason: string) => Object.hasOwn(reasonsFor(action), reason);
+export const isKnownReason = (action: string, reason: string, role: string) => Object.hasOwn(reasonsFor(action, role), reason);

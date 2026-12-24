@@ -31,7 +31,7 @@ export default async function Orders() {
     >
       <CardList empty="등록한 주문이 없습니다.">
         {(await listOrders(db, actor)).map((o) => (
-          <OrderCard key={o.orderId} order={o} />
+          <OrderCard key={o.orderId} order={o} role="shipper" />
         ))}
       </CardList>
     </Page>

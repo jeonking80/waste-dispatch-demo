@@ -5,10 +5,13 @@ import type { Db } from "@/server/db";
 import { listDispatches, listHistory, listOffers, type OrderSummary } from "@/server/queries";
 import { CommandButton } from "@/ui/command-button";
 import { PaneLink } from "@/ui/pane";
-import { Card, CardList, Facts, Page, Section, StatusBadge } from "@/ui/parts";
+import { CardList, Facts, Page, Section, StatusBadge } from "@/ui/parts";
 import { PRIMARY_BUTTON } from "@/ui/styles";
+import { DeclineOffer } from "./driver-home";
 import { History } from "./history";
 import { JobFacts, jobTitle } from "./job";
+import { CancelDispatch, DispatchItem, OrderActions } from "./order-actions";
+import { seatsText } from "./order-card";
 
 export async function ShipperOrder({ db, actor, order }: { db: Db; actor: Actor; order: OrderSummary }) {
   const dispatches = await listDispatches(db, actor, order.orderId);
@@ -16,24 +19,13 @@ export async function ShipperOrder({ db, actor, order }: { db: Db; actor: Actor;
   return (
     <Page title={`주문 ${order.orderId}번`} aside={<StatusBadge entity="order" status={order.status} />}>
       <Section title={jobTitle(order)}>
-        <JobFacts job={order} extra={[["배차", `${order.required}대 중 ${order.required - order.remaining}대 확정`]]} />
+        <JobFacts job={order} extra={[["배차", seatsText(order)]]} />
+        <OrderActions order={order} role="shipper" actions={await allowedActions(db, actor, "order", order.orderId)} />
       </Section>
       <Section title="배차 현황" count={dispatches.length}>
         <CardList empty="아직 수락한 기사가 없습니다.">
           {dispatches.map((d, i) => (
-            <Card key={d.id}>
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-semibold">
-                  {d.driver} · {d.vehicle}
-                </h3>
-                <StatusBadge entity="dispatch" status={d.status} />
-              </div>
-              {actions[i]!.includes("dispatch.confirm") && (
-                <CommandButton role="shipper" action="dispatch.confirm" input={{ id: d.id }}>
-                  완료 확인
-                </CommandButton>
-              )}
-            </Card>
+            <DispatchItem key={d.id} dispatch={d} role="shipper" actions={actions[i]!} />
           ))}
         </CardList>
       </Section>
@@ -42,10 +34,10 @@ export async function ShipperOrder({ db, actor, order }: { db: Db; actor: Actor;
   );
 }
 
-/** 기사는 자기 제안과 배차만 본다. 같은 주문을 다시 맡을 수 있으므로 마지막 것을 보여 준다. */
+/** 기사는 자기 제안과 배차만 본다. 같은 주문을 다시 제안받을 수 있으므로 마지막 제안을 기준으로 보여 준다. */
 export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; order: OrderSummary }) {
-  const dispatch = (await listDispatches(db, actor, order.orderId)).at(-1);
   const offer = (await listOffers(db, actor.id!, order.orderId)).at(-1)!;
+  const dispatch = (await listDispatches(db, actor, order.orderId)).find((d) => d.offerId === offer.id);
   const actions = dispatch
     ? await allowedActions(db, actor, "dispatch", dispatch.id)
     : await allowedActions(db, actor, "offer", offer.id);
@@ -62,6 +54,7 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
           수락
         </CommandButton>
       )}
+      {actions.includes("offer.decline") && <DeclineOffer id={offer.id} />}
       {actions.includes("dispatch.start") && (
         <CommandButton role="driver" action="dispatch.start" input={{ id: dispatch!.id }}>
           운행 시작
@@ -72,6 +65,7 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
           완료 보고
         </PaneLink>
       )}
+      {actions.includes("dispatch.cancel") && <CancelDispatch id={dispatch!.id} role="driver" />}
       {dispatch && dispatch.payee !== dispatch.driver && <Facts items={[["운송료 수령", `${dispatch.payee} (${won(dispatch.fare)})`]]} />}
       <History entries={await listHistory(db, actor, order.orderId)} />
     </Page>

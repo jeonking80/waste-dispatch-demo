@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { scopeOf } from "@/domain/accounts";
 import type { Role } from "@/domain/actor";
-import type { Action } from "@/domain/transitions";
+import type { CommandName } from "@/domain/activity";
 import { usePaneRouter, usePaneUrl } from "./pane";
 
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -11,7 +11,7 @@ const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) 
 /**
  * 업무 명령을 보낸다. 답을 받지 못하면 같은 번호로 다시 보내므로, 서버에서 이미 처리됐더라도 두 번 처리되지 않는다.
  */
-export function useCommand(role: Role, action: Action) {
+export function useCommand(role: Role, action: CommandName) {
   const url = usePaneUrl();
   const { push, refresh } = usePaneRouter();
   const [busy, setBusy] = useState(false);

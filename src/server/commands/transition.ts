@@ -3,6 +3,7 @@ import type { CloseReason, Entity, Status } from "@/domain/status";
 import { ACTIONS, reasonRefusal, refusal, ruleOf, type Action, type Facts } from "@/domain/transitions";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
+import { notify } from "../notify";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
 
@@ -99,12 +100,13 @@ interface Creation {
 }
 
 /** 새로 만드는 행동(from이 없음)도 전이표로 판단하고 기록한다. */
-export async function create({ emit }: Context, { action, actor, facts, insert }: Creation): Promise<number> {
+export async function create({ tx, emit }: Context, { action, actor, facts, insert }: Creation): Promise<number> {
   const { entity, to } = ruleOf(action);
   const refused = refusal(action, actor, null, { ...facts, now: now() });
   if (refused) throw new CommandError(refused.code, refused.message);
   const { id, orderId } = await insert(to[0]!);
   await emit({ entity, entityId: id, orderId, action, actor, to: to[0]! });
+  await notify(tx, action, to[0]!, actor, orderId, facts);
   return id;
 }
 
@@ -129,7 +131,7 @@ export async function transition({ tx, emit }: Context, command: Command): Promi
   if (Boolean(command.decide) !== (targets.length > 1 && !keepsStatus)) throw new Error(`${action}에는 decide를 ${command.decide ? "줄 수 없습니다" : "줘야 합니다"}.`);
 
   const current = await lockAndLoad(tx, entity, id);
-  const refused = refusal(action, actor, current.status, current.facts) ?? reasonRefusal(action, reason);
+  const refused = refusal(action, actor, current.status, current.facts) ?? reasonRefusal(action, reason, actor);
   if (refused) throw new CommandError(refused.code, refused.message, refused.code === "FORBIDDEN" ? null : current.status);
 
   const to = keepsStatus ? current.status : command.decide ? await command.decide(current) : targets[0]!;
@@ -143,5 +145,6 @@ export async function transition({ tx, emit }: Context, command: Command): Promi
     ...Object.values(columns),
   ]);
   await emit({ entity, entityId: id, orderId: current.orderId, action, actor, from: current.status, to, reason });
+  await notify(tx, action, to, actor, current.orderId, current.facts);
   return { ...current, to };
 }

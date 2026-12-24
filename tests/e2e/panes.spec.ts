@@ -65,7 +65,7 @@ test("숨겨진 화면은 연결을 놓아 주고, 다시 보이면 놓친 변�
   await expect(offers).toContainText("1건");
 });
 
-test("로그인은 칸과 서비스·관리자 사이에서 섞이지 않는다", async ({ page }) => {
+test("로그인은 칸과 서비스·관리자 사이에서 섞이지 않는다", async ({ page, baseURL }) => {
   await openBoard(page);
   const status = async (path: string, headers?: Record<string, string>) => (await page.request.get(path, { headers })).status();
 
@@ -77,16 +77,16 @@ test("로그인은 칸과 서비스·관리자 사이에서 섞이지 않는다"
   expect(await status("/pane/3/api/service/me")).toBe(401);
   // 칸 밖에서는 칸의 로그인을 쓸 수 없고, 헤더로 칸을 속일 수도 없다.
   expect(await status("/api/service/me")).toBe(401);
-  const cookie = (await page.context().cookies("http://localhost:3210/pane/1")).map((c) => `${c.name}=${c.value}`).join("; ");
+  const cookie = (await page.context().cookies(`${baseURL}/pane/1`)).map((c) => `${c.name}=${c.value}`).join("; ");
   expect(cookie).toContain("wdd_service_p1=");
   expect(await status("/api/service/me", { cookie, "x-wdd-pane": "1" })).toBe(401);
   // 없는 칸과 칸 안의 칸은 없는 주소다.
   for (const path of ["/pane/4/login", "/pane", "/pane/1/pane/2/login", "/pane/1/demo"]) expect(await status(path)).toBe(404);
 });
 
-test("계정을 바꾸면 이전 로그인은 쓸 수 없고, 로그인이 사라진 화면은 계정 선택으로 돌아간다", async ({ page }) => {
+test("계정을 바꾸면 이전 로그인은 쓸 수 없고, 로그인이 사라진 화면은 계정 선택으로 돌아간다", async ({ page, baseURL }) => {
   const panes = await openBoard(page);
-  const old = (await page.context().cookies("http://localhost:3210/pane/1")).find((c) => c.name === "wdd_service_p1")!.value;
+  const old = (await page.context().cookies(`${baseURL}/pane/1`)).find((c) => c.name === "wdd_service_p1")!.value;
   await panes[0]!.getByRole("combobox", { name: "계정" }).selectOption({ label: "기사 01" });
   await expect(panes[0]!.getByRole("link", { name: "내 배차" })).toBeVisible();
   const me = await page.request.get("/pane/1/api/service/me", { headers: { cookie: `wdd_service_p1=${old}` } });
@@ -114,6 +114,10 @@ test("계정 전환 막대로 역할을 오가고, 로그인하지 않으면 계
     await expectAccount(page, name);
     await expect(page.getByText("가상 데이터로 만든 시연용")).toBeVisible();
   }
+  // 이미 로그인했으면 계정 선택 화면에 머물지 않는다.
+  await page.goto("/login");
+  await expect(page).toHaveURL("/");
+  await expectAccount(page, "B토건(가상)");
 });
 
 test("데이터를 초기화하면 열린 화면이 로그인을 유지한 채 다시 불러온다", async ({ page }) => {
