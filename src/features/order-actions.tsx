@@ -1,9 +1,10 @@
 import type { Role } from "@/domain/actor";
 import type { Action } from "@/domain/transitions";
-import type { DispatchSummary, OrderSummary } from "@/server/queries";
-import { CommandButton } from "@/ui/command-button";
+import type { DispatchSummary, OrderSummary, ReportSummary } from "@/server/queries";
 import { ConfirmCommand } from "@/ui/confirm-command";
 import { Card, Facts, StatusBadge } from "@/ui/parts";
+import { DispatchActions } from "./dispatch-actions";
+import { Reports, causeOf } from "./reports";
 
 /** 배출자와 관리자가 함께 쓰는 모집 마감과 주문 취소 */
 export function OrderActions({ order, role, actions }: { order: OrderSummary; role: Role; actions: Action[] }) {
@@ -33,7 +34,8 @@ export function OrderActions({ order, role, actions }: { order: OrderSummary; ro
 }
 
 /** 주문 상세의 배차 1건 */
-export function DispatchItem({ dispatch: d, role, actions }: { dispatch: DispatchSummary; role: Role; actions: Action[] }) {
+export function DispatchItem({ dispatch: d, reports, role, actions }: { dispatch: DispatchSummary; reports: ReportSummary[]; role: Role; actions: Action[] }) {
+  const cause = causeOf(d);
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
@@ -42,23 +44,14 @@ export function DispatchItem({ dispatch: d, role, actions }: { dispatch: Dispatc
         </h3>
         <StatusBadge entity="dispatch" status={d.status} />
       </div>
-      {d.replaced && <Facts items={[["재배정", `취소된 ${d.replaced}의 배차를 대신함`]]} />}
-      {actions.includes("dispatch.confirm") && (
-        <CommandButton role={role} action="dispatch.confirm" input={{ id: d.id }}>
-          완료 확인
-        </CommandButton>
-      )}
-      {actions.includes("dispatch.cancel") && <CancelDispatch id={d.id} role={role} />}
+      <Facts
+        items={[
+          ...(d.replaced ? ([["재배정", `취소된 ${d.replaced}의 배차를 대신함`]] as [string, string][]) : []),
+          ...(cause ? ([["사유", cause]] as [string, string][]) : []),
+        ]}
+      />
+      <Reports reports={reports.filter((r) => r.dispatchId === d.id)} />
+      <DispatchActions id={d.id} role={role} actions={actions} />
     </Card>
   );
 }
-
-export const CancelDispatch = ({ id, role }: { id: number; role: Role }) => (
-  <ConfirmCommand
-    role={role}
-    action="dispatch.cancel"
-    input={{ id }}
-    label="배차 취소"
-    note="되돌릴 수 없습니다. 운행 시작 시각 전이면 다른 기사에게 다시 제안합니다."
-  />
-);

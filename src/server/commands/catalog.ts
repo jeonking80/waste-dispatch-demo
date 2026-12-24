@@ -1,9 +1,9 @@
 import type { Actor } from "@/domain/actor";
 import type { Scope } from "@/domain/accounts";
-import { EVIDENCE_LABELS, type Evidence, type ReportLocation } from "@/domain/report";
+import { EVIDENCE_LABELS, LOCATION_LABELS, type Evidence, type ReportLocation } from "@/domain/report";
 import type { CommandName } from "@/domain/activity";
 import type { Action } from "@/domain/transitions";
-import { cancelDispatch, reportDispatch, settleDispatch } from "./dispatches";
+import { releaseDispatch, reportDispatch, settleDispatch } from "./dispatches";
 import { CommandError } from "./error";
 import { acceptOffer, declineOffer, nominate } from "./offers";
 import { cancelOrder, closeOrder, createOrder } from "./orders";
@@ -34,9 +34,9 @@ const reasonOf = (body: Body): string | null => (body.reason == null ? null : te
 const simple =
   (action: Action): Handler =>
   async (context, actor, body) =>
-    (await transition(context, { action, actor, id: int(body.id) })).to;
+    (await transition(context, { action, actor, id: int(body.id), reason: reasonOf(body) })).to;
 
-const LOCATIONS: ReportLocation[] = ["ARRIVED", "AWAY", "FAILED"];
+const LOCATIONS = Object.keys(LOCATION_LABELS) as ReportLocation[];
 
 /** 배출자와 관리자가 똑같이 하는 일. 누구의 주문까지 할 수 있는지는 전이표가 정한다. */
 const SHARED = {
@@ -53,7 +53,7 @@ const SHARED = {
     }),
   "order.close": (context, actor, b) => closeOrder(context, actor, int(b.id)),
   "order.cancel": (context, actor, b) => cancelOrder(context, actor, int(b.id), reasonOf(b)),
-  "dispatch.cancel": (context, actor, b) => cancelDispatch(context, actor, int(b.id), reasonOf(b)),
+  "dispatch.cancel": (context, actor, b) => releaseDispatch(context, "dispatch.cancel", actor, int(b.id), reasonOf(b)),
 } satisfies Partial<Record<CommandName, Handler>>;
 
 /** 화면에서 부를 수 있는 업무 명령. 서비스와 관리자를 나누고, 여기에 없는 행동은 없는 주소로 답한다. */
@@ -69,6 +69,7 @@ export const COMMANDS: Record<Scope, Partial<Record<CommandName, Handler>>> = {
       return reportDispatch(context, actor, int(b.id), location, [...new Set(b.evidence as Evidence[])]);
     },
     "dispatch.confirm": simple("dispatch.confirm"),
+    "dispatch.flag": simple("dispatch.flag"),
     "settlement.pay": (context, actor, b) => paySettlement(context, actor, int(b.id), int(b.amount)),
     "settlement.receive": simple("settlement.receive"),
     "vehicle.startBreak": (context, actor) => setBreak(context, actor, true),
@@ -78,6 +79,10 @@ export const COMMANDS: Record<Scope, Partial<Record<CommandName, Handler>>> = {
   admin: {
     ...SHARED,
     "order.reassign": (context, actor, b) => nominate(context, actor, int(b.id), text(b.driverId)),
+    "dispatch.revoke": (context, actor, b) => releaseDispatch(context, "dispatch.revoke", actor, int(b.id), reasonOf(b)),
+    "dispatch.confirmFor": simple("dispatch.confirmFor"),
+    "dispatch.approve": simple("dispatch.approve"),
+    "dispatch.requestRework": simple("dispatch.requestRework"),
     "dispatch.settle": (context, actor, b) => settleDispatch(context, actor, int(b.id)),
   },
 };

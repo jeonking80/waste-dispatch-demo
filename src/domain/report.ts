@@ -6,6 +6,8 @@ export type Evidence = "PHOTO" | "TICKET";
 
 export const EVIDENCE_LABELS: Record<Evidence, string> = { PHOTO: "하차 사진", TICKET: "계량표" };
 
+export const LOCATION_LABELS: Record<ReportLocation, string> = { ARRIVED: "하차지 도착", AWAY: "하차지에서 벗어남", FAILED: "위치 확인 실패" };
+
 export const ALLOWED_DISTANCE_M = 300;
 
 interface Point {

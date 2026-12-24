@@ -31,9 +31,10 @@ test("시나리오 1: 주문 등록부터 수령 확인까지 세 화면이 새�
 
   await driver.getByRole("link", { name: "완료 보고" }).click();
   const report = driver.getByRole("button", { name: "완료 보고" });
-  await expect(report).toBeDisabled();
+  await expect(driver.getByRole("status")).toContainText("관리자가 먼저 확인합니다");
   await driver.getByLabel("하차 사진").check();
   await driver.getByLabel("계량표").check();
+  await expect(driver.getByRole("status")).toContainText("배출자가 완료를 확인합니다");
   await report.click();
   await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
 

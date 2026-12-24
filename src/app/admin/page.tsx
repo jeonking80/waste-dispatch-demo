@@ -1,5 +1,7 @@
 import { STATUS_LABELS, statusesOf } from "@/domain/status";
 import { History } from "@/features/history";
+import { jobTitle } from "@/features/job";
+import { causeOf } from "@/features/reports";
 import { OrderCard } from "@/features/order-card";
 import { pageContext } from "@/server/page";
 import { listActivity, listDispatches, listOrders } from "@/server/queries";
@@ -14,12 +16,27 @@ export default async function AdminHome() {
   const orders = await listOrders(db, actor);
   const dispatches = await listDispatches(db, actor);
   const delayed = orders.filter((o) => o.delayed);
+  const review = dispatches.filter((d) => d.status === "NEEDS_REVIEW");
   const ready = dispatches.filter((d) => d.status === "VERIFIED").length;
   return (
     <Page title="관제">
       <Counts title="주문" entity="order" rows={orders} />
       <Counts title="배차" entity="dispatch" rows={dispatches} />
 
+      <Section title="확인 필요" count={review.length}>
+        {review.length > 0 && (
+          <ul className="space-y-1">
+            {review.map((d) => (
+              <li key={d.id}>
+                {d.driver} · {jobTitle(d)} · {causeOf(d) ?? "위치 또는 증빙 이상"}
+              </li>
+            ))}
+          </ul>
+        )}
+        <PaneLink className={LINK} href="/admin/reviews">
+          검수 화면으로
+        </PaneLink>
+      </Section>
       <Section title="배차 지연" count={delayed.length}>
         <CardList empty="기사를 지정해야 하는 주문이 없습니다.">
           {delayed.map((o) => (

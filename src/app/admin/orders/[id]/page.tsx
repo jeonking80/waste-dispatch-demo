@@ -10,7 +10,7 @@ import { now } from "@/server/clock";
 import { allowedActions } from "@/server/commands/transition";
 import { listNominees } from "@/server/matching";
 import { pageContext, pageId } from "@/server/page";
-import { findOrder, listDispatches, listHistory, listOrderOffers } from "@/server/queries";
+import { findOrder, listDispatches, listHistory, listOrderOffers, listReports } from "@/server/queries";
 import { CardList, Flag, Page, Section, StatusBadge } from "@/ui/parts";
 
 export default async function AdminOrder({ params }: { params: Promise<{ id: string }> }) {
@@ -19,6 +19,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
   const order = (await findOrder(db, actor, id)) ?? notFound();
   const dispatches = await listDispatches(db, actor, id);
   const actions = await Promise.all(dispatches.map((d) => allowedActions(db, actor, "dispatch", d.id)));
+  const reports = await listReports(db, actor, id);
   const offers = await listOrderOffers(db, id);
   const vacant = !vacancyProblem({ now: now(), startsAt: order.startsAt, orderStatus: order.status, remaining: order.remaining });
   return (
@@ -46,7 +47,7 @@ export default async function AdminOrder({ params }: { params: Promise<{ id: str
       <Section title="배차 현황" count={dispatches.length}>
         <CardList empty="아직 수락한 기사가 없습니다.">
           {dispatches.map((d, i) => (
-            <DispatchItem key={d.id} dispatch={d} role="admin" actions={actions[i]!} />
+            <DispatchItem key={d.id} dispatch={d} reports={reports} role="admin" actions={actions[i]!} />
           ))}
         </CardList>
       </Section>

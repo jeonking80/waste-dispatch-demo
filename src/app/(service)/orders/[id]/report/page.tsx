@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { jobTitle } from "@/features/job";
+import { causeOf } from "@/features/reports";
 import { ReportForm } from "@/features/report-form";
 import { allowedActions } from "@/server/commands/transition";
 import { pageContext, pageId } from "@/server/page";
@@ -14,9 +15,10 @@ export default async function Report({ params }: { params: Promise<{ id: string 
   if (account.role !== "driver") notFound();
   const dispatch = (await listDispatches(db, actor, orderId)).at(-1) ?? notFound();
   const open = (await allowedActions(db, actor, "dispatch", dispatch.id)).includes("dispatch.report");
+  const cause = causeOf(dispatch);
   return (
     <Page title="완료 보고">
-      <Facts items={[["운행", jobTitle(dispatch)], ["하차지", dispatch.unloading]]} />
+      <Facts items={[["운행", jobTitle(dispatch)], ["하차지", dispatch.unloading], ...(cause ? ([["사유", cause]] as [string, string][]) : [])]} />
       {open ? (
         <ReportForm dispatchId={dispatch.id} orderId={orderId} />
       ) : (

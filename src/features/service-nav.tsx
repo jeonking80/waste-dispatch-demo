@@ -19,6 +19,7 @@ const LINKS: Record<Role, [string, string][]> = {
   admin: [
     ["관제", "/admin"],
     ["주문", "/admin/orders"],
+    ["검수", "/admin/reviews"],
     ["정산", "/admin/settlements"],
   ],
 };

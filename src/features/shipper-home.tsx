@@ -1,17 +1,19 @@
 import type { Actor } from "@/domain/actor";
 import { won } from "@/domain/format";
 import type { Db } from "@/server/db";
-import { listDispatches, listOrders, listSettlements } from "@/server/queries";
-import { CommandButton } from "@/ui/command-button";
+import { listDispatches, listOrders, listReports, listSettlements } from "@/server/queries";
 import { PaneLink } from "@/ui/pane";
 import { Card, CardList, Facts, Page, Section } from "@/ui/parts";
 import { LINK, PRIMARY_BUTTON } from "@/ui/styles";
+import { DispatchActions } from "./dispatch-actions";
 import { jobTitle } from "./job";
 import { OrderCard } from "./order-card";
+import { Reports } from "./reports";
 
 export async function ShipperHome({ db, actor }: { db: Db; actor: Actor }) {
   const orders = (await listOrders(db, actor)).filter((o) => o.status === "OPEN" || o.status === "CLOSED");
   const reported = (await listDispatches(db, actor)).filter((d) => d.status === "REPORTED");
+  const reports = await listReports(db, actor);
   const unpaid = (await listSettlements(db, actor)).filter((s) => s.status === "UNPAID" || s.status === "PARTIAL");
 
   return (
@@ -28,9 +30,8 @@ export async function ShipperHome({ db, actor }: { db: Db; actor: Actor }) {
           {reported.map((d) => (
             <Card key={d.id}>
               <Facts items={[["운행", jobTitle(d)], ["기사", `${d.driver} · ${d.vehicle}`], ["상차지", d.loading], ["하차지", d.unloading]]} />
-              <CommandButton role="shipper" action="dispatch.confirm" input={{ id: d.id }}>
-                완료 확인
-              </CommandButton>
+              <Reports reports={reports.filter((r) => r.dispatchId === d.id)} />
+              <DispatchActions id={d.id} role="shipper" actions={["dispatch.confirm", "dispatch.flag"]} />
             </Card>
           ))}
         </CardList>

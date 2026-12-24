@@ -1,8 +1,10 @@
 import type { Actor } from "@/domain/actor";
 import type { WasteType, Zone } from "@/domain/catalog";
+import type { Evidence, ReportLocation } from "@/domain/report";
 import type { Slot } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import type { Activity } from "@/domain/activity";
+import type { Action } from "@/domain/transitions";
 import type { Queryable } from "./db/types";
 import { visibleDispatches, visibleHistory, visibleOrders, visibleSettlements } from "./visibility";
 
@@ -58,6 +60,9 @@ export interface DispatchSummary extends Job {
   /** 이 배차가 대신한 배차의 기사 */
   replaced: string | null;
   payee: string;
+  /** 마지막 행동과 그 사유. 확인이 필요한 이유나 취소된 이유를 보여 줄 때 쓴다. */
+  lastAction: Action | null;
+  lastReason: string | null;
 }
 
 /** 주문을 주면 그 주문의 배차만 돌려준다. */
@@ -65,10 +70,33 @@ export function listDispatches(db: Queryable, actor: Actor, orderId: number | nu
   const { sql, key } = visibleDispatches(actor);
   return db.query(
     `SELECT ${JOB}, d.id, d.status, u.name AS driver, d.vehicle_id AS vehicle, d.offer_id AS "offerId", coalesce(p.name, u.name) AS payee,
-       (SELECT ru.name FROM dispatches r JOIN users ru ON ru.id = r.driver_id WHERE r.id = d.replaces_id) AS replaced
+       (SELECT ru.name FROM dispatches r JOIN users ru ON ru.id = r.driver_id WHERE r.id = d.replaces_id) AS replaced,
+       e.action AS "lastAction", e.reason AS "lastReason"
      FROM ${JOB_FROM} JOIN dispatches d ON d.order_id = o.id JOIN users u ON u.id = d.driver_id
+       LEFT JOIN LATERAL (SELECT action, reason FROM events WHERE order_id = o.id AND entity = 'dispatch' AND entity_id = d.id::text ORDER BY id DESC LIMIT 1) e ON true
        LEFT JOIN organizations p ON p.id = d.payee_org_id
      WHERE ${sql} AND ($2::int IS NULL OR o.id = $2) ORDER BY o.starts_at, d.id`,
+    [key, orderId],
+  );
+}
+
+export interface ReportSummary {
+  dispatchId: number;
+  round: number;
+  location: ReportLocation;
+  distance: number | null;
+  evidence: Evidence[];
+  normal: boolean;
+  at: Date;
+}
+
+/** 완료 보고. 다시 보고하면 차수가 늘고 이전 보고도 남는다. 주문을 주면 그 주문의 보고만 돌려준다. */
+export function listReports(db: Queryable, actor: Actor, orderId: number | null = null): Promise<ReportSummary[]> {
+  const { sql, key } = visibleDispatches(actor);
+  return db.query(
+    `SELECT r.dispatch_id AS "dispatchId", r.round, r.location, r.distance_m AS distance, r.evidence, r.verdict = 'NORMAL' AS normal, r.created_at AS at
+     FROM completion_reports r JOIN dispatches d ON d.id = r.dispatch_id JOIN orders o ON o.id = d.order_id
+     WHERE ${sql} AND ($2::int IS NULL OR o.id = $2) ORDER BY r.dispatch_id, r.round`,
     [key, orderId],
   );
 }

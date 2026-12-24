@@ -34,11 +34,17 @@ export async function reportDispatch(context: Context, actor: Actor, id: number,
 }
 
 /**
- * 확정된 배차를 취소하고 빈자리를 되돌린다. 그 뒤는 전이표가 정한다.
+ * 확정된 배차를 취소하거나 운행을 시작한 배차를 회수하고, 빈자리를 되돌린다. 그 뒤는 전이표가 정한다.
  * 시작 시각 전이면 다시 모집해 재배정하고, 지났거나 직접 마감한 주문이면 그대로 두거나 종료한다.
  */
-export async function cancelDispatch(context: Context, actor: Actor, id: number, reason: string | null): Promise<void> {
-  const { orderId } = await transition(context, { action: "dispatch.cancel", actor, id, reason });
+export async function releaseDispatch(
+  context: Context,
+  action: "dispatch.cancel" | "dispatch.revoke",
+  actor: Actor,
+  id: number,
+  reason: string | null,
+): Promise<void> {
+  const { orderId } = await transition(context, { action, actor, id, reason });
   await context.tx.query("UPDATE orders SET remaining_count = remaining_count + 1 WHERE id = $1", [orderId]);
   await reopenIfVacant(context, orderId);
   await expireIfStarted(context, orderId);

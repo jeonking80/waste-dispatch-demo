@@ -3,8 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Scope } from "@/domain/accounts";
 import type { Actor } from "@/domain/actor";
 import type { CommandName } from "@/domain/activity";
-import type { Action } from "@/domain/transitions";
-import { setClock } from "@/server/clock";
+import { now, setClock } from "@/server/clock";
 import { COMMANDS } from "@/server/commands/catalog";
 import { perform } from "@/server/commands/perform";
 import { allowedActions } from "@/server/commands/transition";
@@ -14,7 +13,7 @@ import { expireOrders } from "@/server/sweep";
 import { addDays } from "@/domain/schedule";
 import type { Db } from "@/server/db/types";
 import { listNominees } from "@/server/matching";
-import { findOrder, listDispatches, listHistory, listOffers, listOrders, listSettlements } from "@/server/queries";
+import { findOrder, listDispatches, listHistory, listOffers, listOrders, listReports, listSettlements } from "@/server/queries";
 
 const shipper = (x: "a" | "b" | "c"): Actor => ({ role: "shipper", id: `shipper-${x}`, orgId: `shipper-${x}`, approved: true });
 const driver = (no: string, orgId: string | null = null, approved = true): Actor => ({ role: "driver", id: `driver-${no}`, orgId, approved });
@@ -410,53 +409,193 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       }
     });
 
-    test("수락, 거절, 취소, 마감, 점검이 동시에 섞여도 자리 수와 상태가 어긋나지 않는다", { timeout: 60_000 }, async () => {
+    test("점검하는 사이에 사라진 주문이 있어도 나머지는 마감한다", async () => {
+      const id = await order();
+      setClock(START);
+      await expireOrders({ ...db, query: async () => [{ id: 999 }, { id }] as never, tx: (fn) => db.tx(fn) });
+      expect((await state(id)).status).toBe("DONE");
+    });
+
+    const running = async (who: Actor, orderId: number) => {
+      const id = await accept(who, orderId);
+      await send(who, "dispatch.start", { id });
+      return id;
+    };
+    const statusOf = async (id: number) => (await db.query<{ status: string }>("SELECT status FROM dispatches WHERE id = $1", [id]))[0]!.status;
+
+    test("시나리오 3: 위치 이상으로 보고하면 보완을 요청하고, 다시 보고하면 확인 완료로 이어진다", async () => {
+      const me = driver("01");
+      const orderId = await order();
+      const id = await running(me, orderId);
+      expect(await send(me, "dispatch.report", { id, ...NORMAL, location: "FAILED" })).toBe("NEEDS_REVIEW");
+      await expect(send(shipper("a"), "dispatch.confirm", { id })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await expect(send(ADMIN, "dispatch.requestRework", { id })).rejects.toMatchObject({ code: "INVALID_REASON" });
+      await send(ADMIN, "dispatch.requestRework", { id, reason: "LOCATION_CHECK" });
+      expect(await listDispatches(db, me, orderId)).toMatchObject([{ status: "REWORK", lastAction: "dispatch.requestRework", lastReason: "LOCATION_CHECK" }]);
+      expect(await send(me, "dispatch.report", { id, ...NORMAL })).toBe("REPORTED");
+      await send(shipper("a"), "dispatch.confirm", { id });
+      await send(ADMIN, "dispatch.settle", { id });
+      expect(await statuses(orderId)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "UNPAID" });
+      // 이전 보고는 고치지 않고 차수를 더해 남긴다. 볼 수 있는 사람에게만 보인다.
+      const rounds = [{ dispatchId: id, round: 1, location: "FAILED", distance: null, normal: false }, { dispatchId: id, round: 2, location: "ARRIVED", distance: 150, normal: true }];
+      for (const who of [me, shipper("a"), ADMIN]) expect(await listReports(db, who, orderId)).toMatchObject(rounds);
+      for (const who of [driver("02"), shipper("b")]) expect(await listReports(db, who, orderId)).toEqual([]);
+    });
+
+    test("위치와 증빙의 모든 조합에서 보고를 막지 않고, 모두 정상일 때만 확인 대기로 넘긴다", async () => {
+      const me = driver("01");
+      const orderId = await order();
+      const id = await running(me, orderId);
+      const combos = ["FAILED", "AWAY", "ARRIVED"].flatMap((location) => [[], ["PHOTO"], ["TICKET"], ["PHOTO", "TICKET"]].map((evidence) => ({ location, evidence })));
+      for (const combo of combos) {
+        const normal = combo.location === "ARRIVED" && combo.evidence.length === 2;
+        expect(await send(me, "dispatch.report", { id, ...combo }), JSON.stringify(combo)).toBe(normal ? "REPORTED" : "NEEDS_REVIEW");
+        if (!normal) await send(ADMIN, "dispatch.requestRework", { id, reason: "LOCATION_CHECK" });
+      }
+      expect((await listReports(db, ADMIN, orderId)).map(({ round, location, evidence }) => ({ round, location, evidence }))).toEqual(combos.map((c, i) => ({ round: i + 1, ...c })));
+    });
+
+    test("배출자가 이상을 신고하면 관리자가 정상 처리할 때까지 멈추고, 응답이 없으면 관리자가 대신 확인한다", async () => {
+      const [first, second] = [await order(), await order({ slot: 2 })];
+      const [flagged, silent] = [await running(driver("01"), first), await running(driver("02"), second)];
+      for (const [who, id] of [[driver("01"), flagged], [driver("02"), silent]] as const) await send(who, "dispatch.report", { id, ...NORMAL });
+
+      const flag = { id: flagged, reason: "WRONG_QUANTITY" };
+      await expect(send(shipper("a"), "dispatch.flag", { id: flagged })).rejects.toMatchObject({ code: "INVALID_REASON" });
+      for (const who of [shipper("b"), driver("01")]) await expect(send(who, "dispatch.flag", flag)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await send(shipper("a"), "dispatch.flag", flag);
+      expect(await listDispatches(db, ADMIN, first)).toMatchObject([{ status: "NEEDS_REVIEW", lastAction: "dispatch.flag", lastReason: "WRONG_QUANTITY" }]);
+      await expect(send(shipper("a"), "dispatch.confirm", { id: flagged })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await expect(send(ADMIN, "dispatch.confirmFor", { id: flagged, reason: "NO_RESPONSE" })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await send(ADMIN, "dispatch.approve", { id: flagged, reason: "VERIFIED_BY_PHONE" });
+
+      await expect(send(ADMIN, "dispatch.confirmFor", { id: silent })).rejects.toMatchObject({ code: "INVALID_REASON" });
+      await send(ADMIN, "dispatch.confirmFor", { id: silent, reason: "NO_RESPONSE" });
+      for (const id of [flagged, silent]) expect(await statusOf(id)).toBe("VERIFIED");
+      const messages = await db.query<{ message: string }>("SELECT message FROM notifications WHERE user_id = 'driver-01' ORDER BY id");
+      expect(messages.map((m) => m.message).slice(-2)).toEqual(["배출자가 이상을 신고해 관리자가 확인하고 있습니다.", "관리자가 정상으로 처리했습니다."]);
+    });
+
+    test("회수하면 정산이 생기지 않고, 시작 시각 전이면 다른 기사에게 다시 제안한다", async () => {
+      const id = await order();
+      const revoked = await running(driver("01"), id);
+      const revoke = (dispatch: number, by = ADMIN) => send(by, "dispatch.revoke", { id: dispatch, reason: "BREAKDOWN" }, "admin");
+      await expect(revoke(revoked, driver("01"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await revoke(revoked);
+      expect(await state(id)).toEqual({ status: "OPEN", close_reason: null, remaining_count: 1 });
+      expect(await pending(id)).toEqual(["02", "03", "04", "05", "06", "07", "08", "09", "10"]);
+      await expect(send(ADMIN, "dispatch.settle", { id: revoked })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await expect(send(driver("01"), "dispatch.report", { id: revoked, ...NORMAL })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+
+      // 확인 필요와 보완 요청에서도 회수할 수 있고, 정상 보고와 확인 완료 뒤에는 할 수 없다.
+      const next = await running(driver("02"), id);
+      await send(driver("02"), "dispatch.report", { id: next, ...NORMAL, evidence: [] });
+      await revoke(next);
+      const last = await running(driver("03"), id);
+      await send(driver("03"), "dispatch.report", { id: last, ...NORMAL, evidence: [] });
+      await send(ADMIN, "dispatch.requestRework", { id: last, reason: "PHOTO_MISSING" });
+      await send(driver("03"), "dispatch.report", { id: last, ...NORMAL });
+      await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await send(shipper("a"), "dispatch.confirm", { id: last });
+      await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      await send(ADMIN, "dispatch.settle", { id: last });
+      expect(await db.query("SELECT dispatch_id FROM settlements")).toEqual([{ dispatch_id: last }]);
+      expect((await db.query<{ replaces_id: number }>("SELECT replaces_id FROM dispatches ORDER BY id")).map((d) => d.replaces_id)).toEqual([null, revoked, next]);
+    });
+
+    test("시작 시각 뒤에 회수하면 다시 모집하지 않고, 남은 배차가 없을 때만 주문을 종료한다", async () => {
+      const id = await order({ count: 2 });
+      const one = await running(driver("01"), id);
+      const two = await running(driver("02"), id);
+      setClock(START);
+      await send(ADMIN, "dispatch.revoke", { id: one, reason: "ACCIDENT" });
+      expect(await state(id)).toEqual({ status: "CLOSED", close_reason: "FULL", remaining_count: 1 });
+      expect(await pending(id)).toEqual([]);
+      await send(ADMIN, "dispatch.revoke", { id: two, reason: "ACCIDENT" });
+      expect((await state(id)).status).toBe("DONE");
+      expect(await db.query("SELECT 1 FROM settlements")).toEqual([]);
+    });
+
+    test("모든 업무가 동시에 섞여도 자리 수, 상태, 정산이 어긋나지 않는다", { timeout: 90_000 }, async () => {
       let seed = 7;
       const pick = <T>(items: readonly T[]): T => items[(seed = (seed * 48271) % 2147483647) % items.length]!;
       const expected = ["ALREADY_HANDLED", "BLOCKED", "FORBIDDEN"];
       const done = new Set<string>();
+      const as = (id: string) => driver(id.slice(-2));
+      /** 배차 상태마다 할 수 있는 일. 앞으로 나아가는 일을 더 자주 고른다. */
+      type Step = [CommandName, Actor | "driver", object?];
+      const STEPS: Record<string, Step[]> = {
+        CONFIRMED: [["dispatch.start", "driver"], ["dispatch.start", "driver"], ["dispatch.cancel", "driver", { reason: "HEALTH" }], ["dispatch.cancel", ADMIN, { reason: "ADMIN_DECISION" }]],
+        IN_PROGRESS: [["dispatch.report", "driver", NORMAL], ["dispatch.report", "driver", { ...NORMAL, location: "AWAY" }], ["dispatch.revoke", ADMIN, { reason: "ACCIDENT" }]],
+        REPORTED: [["dispatch.confirm", shipper("a")], ["dispatch.confirmFor", ADMIN, { reason: "NO_RESPONSE" }], ["dispatch.flag", shipper("a"), { reason: "WRONG_QUANTITY" }]],
+        NEEDS_REVIEW: [["dispatch.approve", ADMIN, { reason: "LOCATION_ERROR" }], ["dispatch.requestRework", ADMIN, { reason: "PHOTO_MISSING" }], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
+        REWORK: [["dispatch.report", "driver", NORMAL], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
+        VERIFIED: [["dispatch.settle", ADMIN]],
+      };
       for (let round = 0; round < 12; round++) {
         setClock(new Date("2026-12-24T09:00:00+09:00"));
         await resetDb(db);
         for (let i = 0; i < 4; i++) await order({ count: pick([1, 2, 3]), slot: pick([1, 1, 2]) });
-        for (let step = 0; step < 8; step++) {
-          if (step === 6) setClock(START);
-          const offers = await db.query<{ id: number; driver_id: string }>("SELECT id, driver_id FROM offers WHERE status = 'PENDING'");
-          const dispatches = await db.query<{ id: number; driver_id: string }>("SELECT id, driver_id FROM dispatches WHERE status IN ('CONFIRMED', 'IN_PROGRESS')");
-          const as = (id: string) => driver(id.slice(-2));
-          const actions: (() => Promise<unknown>)[] = Array.from({ length: 10 }, () => {
-            const offer = offers.length ? pick(offers) : null;
-            const dispatch = dispatches.length ? pick(dispatches) : null;
-            const id = pick([1, 2, 3, 4]);
-            const named = async (action: Action, run: Promise<unknown>) => (await run, done.add(action));
-            return pick([
-              ...(offer ? Array(6).fill(() => named("offer.accept", send(as(offer.driver_id), "offer.accept", { id: offer.id }))) : []),
-              ...(offer ? [() => named("offer.decline", send(as(offer.driver_id), "offer.decline", { id: offer.id }))] : []),
-              ...(dispatch ? Array(4).fill(() => named("dispatch.cancel", cancel(as(dispatch.driver_id), dispatch.id))) : []),
-              ...(dispatch ? [() => named("dispatch.start", send(as(dispatch.driver_id), "dispatch.start", { id: dispatch.id }))] : []),
-              ...(step > 3 ? [() => named("order.close", send(shipper("a"), "order.close", { id })), () => named("order.cancel", send(ADMIN, "order.cancel", { id, reason: "WRONG_ENTRY" }))] : []),
+        for (let step = 0; step < 10; step++) {
+          if (step === 8) setClock(START);
+          const orders = (await db.query<{ id: number }>("SELECT id FROM orders ORDER BY id")).map((o) => o.id);
+          const offers = await db.query<{ id: number; driver_id: string }>("SELECT id, driver_id FROM offers WHERE status = 'PENDING' ORDER BY id");
+          const dispatches = await db.query<{ id: number; driver_id: string; status: string }>("SELECT id, driver_id, status FROM dispatches WHERE status NOT IN ('CANCELLED', 'SETTLED') ORDER BY id");
+          const run = async (who: Actor, action: CommandName, body: object) => (await send(who, action, body), done.add(action));
+          const onDispatch = () => {
+            const { id, driver_id, status } = pick(dispatches);
+            const [action, who, body] = pick(STEPS[status]!);
+            return run(who === "driver" ? as(driver_id) : who, action, { id, ...body });
+          };
+          const onOffer = (action: CommandName) => {
+            const { id, driver_id } = pick(offers);
+            return run(as(driver_id), action, { id });
+          };
+          const anyDriver = () => `driver-${pick(["01", "02", "03", "04", "05"])}`;
+          const actions: (() => Promise<unknown>)[] = Array.from({ length: 12 }, () =>
+            pick([
+              ...(offers.length ? [...Array(5).fill(() => onOffer("offer.accept")), () => onOffer("offer.decline")] : []),
+              ...(dispatches.length ? Array(8).fill(onDispatch) : []),
+              () => run(ADMIN, "order.reassign", { id: pick(orders), driverId: anyDriver() }),
+              () => run(as(anyDriver()), pick(["vehicle.startBreak", "vehicle.endBreak"] as const), {}),
+              ...(step < 8 ? [() => run(shipper("a"), "order.create", { ...ORDER, count: pick([1, 2]), slot: pick([1, 2]) })] : []),
+              ...(step > 5 ? [() => run(shipper("a"), "order.close", { id: pick(orders) }), () => run(ADMIN, "order.cancel", { id: pick(orders), reason: "WRONG_ENTRY" })] : []),
               () => expireOrders(db),
-            ])!;
-          });
-          for (const result of await Promise.allSettled(actions.map((run) => run()))) if (result.status === "rejected") expect(expected, String(result.reason)).toContain(result.reason.code);
+            ]),
+          );
+          for (const result of await Promise.allSettled(actions.map((act) => act()))) if (result.status === "rejected") expect(expected, String(result.reason)).toContain(result.reason.code);
 
-          const rows = await db.query<{ status: string; close_reason: string | null; seats: number; live: number; unfinished: number; pending: number }>(
-            `SELECT o.status, o.close_reason, o.required_count - o.remaining_count AS seats,
+          const rows = await db.query<{ status: string; close_reason: string | null; upcoming: boolean; remaining: number; seats: number; live: number; unfinished: number; pending: number }>(
+            `SELECT o.status, o.close_reason, o.starts_at > $1 AS upcoming, o.remaining_count AS remaining, o.required_count - o.remaining_count AS seats,
                     (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status <> 'CANCELLED')::int AS live,
                     (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status NOT IN ('CANCELLED', 'SETTLED'))::int AS unfinished,
                     (SELECT count(*) FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')::int AS pending
              FROM orders o`,
+            [now()],
           );
           for (const row of rows) {
             const at = `${round}판 ${step}단계 ${JSON.stringify(row)}`;
             if (row.status !== "CANCELLED") expect(row.seats, at).toBe(row.live); // 자리 수 = 살아 있는 배차 수
-            if (row.status !== "OPEN") expect(row.pending, at).toBe(0); // 마감된 주문에 남은 제안이 없다
+            if (row.status === "OPEN") expect(row.remaining, at).toBeGreaterThan(0); // 빈자리가 없으면 모집하지 않는다
+            else expect(row.pending, at).toBe(0); // 마감된 주문에 남은 제안이 없다
+            if (row.status === "CLOSED" && row.close_reason === "FULL" && row.upcoming) expect(row.remaining, at).toBe(0); // 시작 전에 생긴 빈자리는 다시 모집한다
             if (["DONE", "CANCELLED"].includes(row.status)) expect(row.unfinished, at).toBe(0);
             if (row.status === "CLOSED") expect(row.unfinished, at).toBeGreaterThan(0); // 끝난 주문이 마감 상태로 남지 않는다
           }
+          // 대신한 배차는 같은 주문의 취소된 배차이고, 한 번씩만 대신한다.
+          expect(
+            await db.query(
+              `SELECT d.id FROM dispatches d LEFT JOIN dispatches r ON r.id = d.replaces_id AND r.order_id = d.order_id AND r.status = 'CANCELLED'
+               WHERE d.replaces_id IS NOT NULL AND r.id IS NULL
+               UNION ALL SELECT replaces_id FROM dispatches WHERE replaces_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1`,
+            ),
+          ).toEqual([]);
+          // 정산 확정된 배차마다 정산이 1건 있고, 나머지에는 없다.
+          expect(await db.query("SELECT d.id FROM dispatches d LEFT JOIN settlements s ON s.dispatch_id = d.id GROUP BY d.id HAVING count(s.id) <> (d.status = 'SETTLED')::int")).toEqual([]);
         }
       }
-      expect([...done].sort()).toEqual(["dispatch.cancel", "dispatch.start", "offer.accept", "offer.decline", "order.cancel", "order.close"]);
+      const everything = [...Object.values(STEPS).flat().map(([action]) => action), "offer.accept", "offer.decline", "order.cancel", "order.close", "order.create", "order.reassign", "vehicle.startBreak", "vehicle.endBreak"];
+      expect([...done].sort()).toEqual([...new Set(everything)].sort());
     });
   });
 }
