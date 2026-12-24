@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { SYSTEM, type Actor } from "@/domain/actor";
-import { perform } from "@/server/commands/perform";
+import { statusForBalance } from "@/domain/money";
+import { perform, type Json } from "@/server/commands/perform";
 import { transition } from "@/server/commands/transition";
 import { migrate } from "@/server/db/migrate";
 import { resetDb, seedIfEmpty } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
+import { errorResponse } from "@/server/http";
 import { mutate, subscribe, type Emit } from "@/server/events/bus";
-import { SLOT_08, SLOT_10, addDispatch, addLedger, addOffer, addOrder, addSettlement } from "./fixtures";
+import { SLOT_08, SLOT_10, addDispatch, addLedger, addOffer, addOrder, addPayment, addSettlement } from "./fixtures";
 
 const OVERLAP = { code: "23P01" };
 const CHECK = { code: "23514" };
@@ -93,13 +95,13 @@ export function dbContract(name: string, open: () => Promise<Db>) {
     });
 
     describe("상태 변경 공통 처리", () => {
-      const run = <T>(actor: Actor, request: string, fn: Parameters<typeof perform<T>>[2], key: string = randomUUID()) =>
+      const run = <T extends Json | void>(actor: Actor, request: string, fn: Parameters<typeof perform<T>>[2], key: string = randomUUID()) =>
         perform(db, { userId: actor.id!, key, request }, fn);
       const statusOf = async (table: string, id: number) => (await db.query<{ status: string }>(`SELECT status FROM ${table} WHERE id = $1`, [id]))[0]!.status;
 
       test("상태와 기록을 함께 저장한다", async () => {
         const id = await addOrder(db);
-        await run(SHIPPER, "close", (c) => transition(c, { action: "order.close", actor: SHIPPER, id }));
+        await run(SHIPPER, "close", async (c) => void (await transition(c, { action: "order.close", actor: SHIPPER, id })));
         expect(await db.query("SELECT status, close_reason FROM orders WHERE id = $1", [id])).toEqual([{ status: "CLOSED", close_reason: "MANUAL" }]);
         expect(await db.query("SELECT entity, entity_id, action, from_status, to_status, actor_role, actor_id, topic FROM events WHERE order_id = $1", [id])).toEqual([
           { entity: "order", entity_id: String(id), action: "order.close", from_status: "OPEN", to_status: "CLOSED", actor_role: "shipper", actor_id: "shipper-a", topic: `order:${id}` },
@@ -110,7 +112,7 @@ export function dbContract(name: string, open: () => Promise<Db>) {
         const id = await addOrder(db, { shipper_org_id: "shipper-b", loading_site_id: "loading-03" });
         const events = await count("events");
         const keys = await count("idempotency_keys");
-        const attempt = (command: Omit<Parameters<typeof transition>[1], "id">, target = id) => run(command.actor, "x", (c) => transition(c, { ...command, id: target }));
+        const attempt = (command: Omit<Parameters<typeof transition>[1], "id">, target = id) => run(command.actor, "x", async (c) => void (await transition(c, { ...command, id: target })));
         await expect(attempt({ action: "order.close", actor: SHIPPER })).rejects.toMatchObject({ code: "FORBIDDEN", current: null });
         await expect(attempt({ action: "order.close", actor: SHIPPER }, 999_999)).rejects.toMatchObject({ code: "NOT_FOUND" });
         const admin: Actor = { role: "admin", id: "admin-01", orgId: null, approved: true };
@@ -124,13 +126,79 @@ export function dbContract(name: string, open: () => Promise<Db>) {
       test("동시에 처리하면 한쪽만 반영하고, 나머지에는 최신 상태와 함께 이미 처리됐다고 알린다", async () => {
         const id = await addOffer(db, await addOrder(db), "driver-01");
         const attempts = Array.from({ length: 10 }, (_, i) =>
-          run(DRIVER, "x", (c) => transition(c, { action: i % 2 ? "offer.decline" : "offer.accept", actor: DRIVER, id })),
+          run(DRIVER, "x", async (c) => void (await transition(c, { action: i % 2 ? "offer.decline" : "offer.accept", actor: DRIVER, id }))),
         );
         const results = await Promise.allSettled(attempts);
         expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
         const current = await statusOf("offers", id);
         for (const r of results) if (r.status === "rejected") expect(r.reason).toMatchObject({ code: "ALREADY_HANDLED", current });
         expect(await count(`events WHERE topic = 'offer:${id}'`)).toBe(1);
+      });
+
+      test("지급과 이의 제기가 겹쳐도 상태는 늘 잔액과 맞는다", async () => {
+        const settlement = await addSettlement(db, await addDispatch(db, "05", SLOT_08, "SETTLED"));
+        await db.query("UPDATE settlements SET payee_user_id = 'driver-01' WHERE id = $1", [settlement]);
+        await addLedger(db, settlement);
+        const pay = () =>
+          run(SHIPPER, "pay", async (c) => {
+            await transition(c, {
+              action: "settlement.pay",
+              actor: SHIPPER,
+              id: settlement,
+              decide: async () => {
+                await addPayment(c.tx, settlement, 25_000);
+                const [paid] = await c.tx.query<{ n: number }>("SELECT sum(amount)::bigint AS n FROM payments WHERE settlement_id = $1", [settlement]);
+                return statusForBalance({ total: 100_000, paid: paid!.n });
+              },
+            });
+          });
+        const dispute = () =>
+          run(DRIVER, "dispute", async (c) => {
+            const { to } = await transition(c, {
+              action: "settlement.dispute",
+              actor: DRIVER,
+              id: settlement,
+              reason: "WRONG_AMOUNT",
+              set: { disputed_at: "2099-01-10T00:00:00Z", disputed_by: "driver-01", dispute_reason: "WRONG_AMOUNT" },
+            });
+            return to;
+          });
+        const results = await Promise.allSettled([pay(), dispute(), pay(), dispute(), pay(), pay(), pay()]);
+        // 네 번이면 잔액이 0원이 되고 다섯 번째 지급은 거부된다. 이의는 1건만 받는다.
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+        expect(await statusOf("settlements", settlement)).toBe("AWAITING_RECEIPT");
+        const steps = await db.query<{ action: string; from_status: string; to_status: string }>(
+          "SELECT action, from_status, to_status FROM events WHERE topic = $1 ORDER BY id",
+          [`settlement:${settlement}`],
+        );
+        for (const [i, step] of steps.entries()) {
+          expect(step.from_status).toBe(i ? steps[i - 1]!.to_status : "UNPAID");
+          if (step.action === "settlement.dispute") expect(step.to_status).toBe(step.from_status);
+        }
+      });
+
+      test("다음 상태를 정하는 방법이 전이표와 다르면 실행하지 않는다", async () => {
+        const settlement = await addSettlement(db, await addDispatch(db, "06", SLOT_08, "SETTLED"));
+        const attempt = (command: Pick<Parameters<typeof transition>[1], "action" | "reason" | "decide">) =>
+          run(SHIPPER, "x", async (c) => void (await transition(c, { ...command, actor: SHIPPER, id: settlement })));
+        await expect(attempt({ action: "settlement.pay" })).rejects.toThrow("decide");
+        await expect(attempt({ action: "settlement.pay", decide: () => "COMPLETED" })).rejects.toThrow("COMPLETED");
+        await expect(attempt({ action: "settlement.dispute", reason: "WRONG_AMOUNT", decide: () => "PARTIAL" })).rejects.toThrow("decide");
+        expect(await statusOf("settlements", settlement)).toBe("UNPAID");
+      });
+
+      test("서로 다른 주문의 같은 시간대를 동시에 확정하면 한쪽만 되고, 나머지는 409로 답한다", async () => {
+        await db.query("UPDATE dispatches SET status = 'CANCELLED' WHERE vehicle_id = 'DEMO-07'");
+        const results = await Promise.allSettled(
+          Array.from({ length: 5 }, () => run(DRIVER, "x", async (c) => void (await addDispatch(c.tx, "07", SLOT_08, "CONFIRMED")))),
+        );
+        const failed = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+        expect(failed).toHaveLength(4);
+        for (const reason of failed) expect(errorResponse(reason).status).toBe(409);
+      });
+
+      test("요청 번호가 비어 있으면 거부한다", async () => {
+        for (const key of ["", "  "]) await expect(run(SHIPPER, "x", async () => "x", key)).rejects.toMatchObject({ code: "INVALID" });
       });
 
       test("같은 번호의 요청이 겹쳐 들어와도 한 번만 처리하고 같은 결과를 준다", async () => {
@@ -198,7 +266,7 @@ export function dbContract(name: string, open: () => Promise<Db>) {
 
     // 데이터를 모두 지우므로 마지막에 둔다.
     test("초기화하면 원장까지 처음 상태로 돌아가고 로그인은 유지한다", async () => {
-      await db.query("INSERT INTO sessions VALUES ('t', 'service', 'driver-01', '2099-01-01')");
+      await db.query("INSERT INTO sessions VALUES ('t', 'service', 'driver-01', '2099-01-01'), ('expired', 'service', 'driver-01', '2000-01-01')");
       expect(await count("ledger_entries")).toBeGreaterThan(0);
       const instance = () => db.query("SELECT id FROM db_instance");
       const before = await instance();

@@ -16,7 +16,10 @@ export function AccountSwitcher({ accounts, current }: { accounts: Account[]; cu
         <select
           className="min-h-11 rounded-md border border-stone-300 bg-white px-2"
           value={current ?? ""}
-          onChange={(e) => login(accounts.find((a) => a.id === e.target.value)!)}
+          onChange={(e) => {
+            const account = accounts.find((a) => a.id === e.target.value);
+            if (account) login(account);
+          }}
         >
           {!current && <option value="">선택 안 함</option>}
           {roles.map((role) => (

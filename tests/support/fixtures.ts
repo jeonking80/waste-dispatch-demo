@@ -41,3 +41,6 @@ export const addSettlement = (db: Queryable, dispatchId: number, values: Record<
 
 export const addLedger = (db: Queryable, settlementId: number, values: Record<string, unknown> = {}) =>
   insert(db, "ledger_entries", { settlement_id: settlementId, kind: "FARE", amount: 100_000, created_by: "admin-01", created_at: AT, ...values });
+
+export const addPayment = (db: Queryable, settlementId: number, amount: number) =>
+  insert(db, "payments", { settlement_id: settlementId, account_id: 1, amount, paid_on: "2099-01-10", created_by: "shipper-a", created_at: AT });

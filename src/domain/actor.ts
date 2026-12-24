@@ -17,19 +17,20 @@ export interface Ownership {
 
 /**
  * own: 자기 것만
+ * payee: 본인이 받는 정산과 계좌만. 소속 기사의 것은 업체가 받으므로 해당하지 않는다
  * any: 모두
  * orgPayee: 소속 업체가 받는 정산만(업체 로그인이 없어 관리자가 대신한다)
  */
-export type Reach = "own" | "any" | "orgPayee";
+export type Reach = "own" | "payee" | "any" | "orgPayee";
 export type Grants = Partial<Record<Actor["role"], Reach>>;
 
 export function isAllowed(grants: Grants, actor: Actor, target: Ownership): boolean {
   const reach = grants[actor.role];
   if (!reach || !actor.approved) return false;
   if (reach === "any") return true;
+  if (reach === "payee") return actor.id !== null && actor.id === target.payee?.userId;
   if (reach === "orgPayee") return Boolean(target.payee?.orgId);
   if (actor.role === "shipper") return actor.orgId !== null && actor.orgId === target.shipperOrgId;
-  // 소속 기사의 정산은 업체가 받으므로 기사의 것이 아니다.
-  if (actor.role === "driver") return actor.id === (target.payee ? target.payee.userId : target.driverId);
+  if (actor.role === "driver") return actor.id === target.driverId;
   return false;
 }

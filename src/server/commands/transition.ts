@@ -23,7 +23,7 @@ const CLOSE_REASONS: Partial<Record<Action, CloseReason | null>> = {
   "order.reopen": null,
 };
 
-interface Current {
+export interface Current {
   orderId: number;
   status: Status;
   facts: Facts;
@@ -81,23 +81,28 @@ interface Command {
   action: Action;
   actor: Actor;
   id: number;
-  /** 다음 상태가 둘 이상일 때만 준다. */
-  to?: Status;
+  /**
+   * 다음 상태가 둘 이상일 때만 준다. 주문을 잠그고 허용 여부를 확인한 뒤에 부르므로,
+   * 지급 저장과 잔액 계산처럼 최신 값이 필요한 일은 이 안에서 한다.
+   */
+  decide?: (current: Current) => Status | Promise<Status>;
   reason?: string | null;
   /** 상태와 함께 바꿀 칸. 이름은 코드에서만 정한다. */
-  set?: Record<string, unknown>;
+  set?: Record<string, unknown> & { status?: never; close_reason?: never };
 }
 
 /** 전이표에 있는 상태 변경 1건을 처리하고 기록한다. 허용하지 않으면 CommandError를 던진다. */
 export async function transition({ tx, emit }: Context, command: Command): Promise<Current & { to: Status }> {
   const { action, actor, id, reason = null } = command;
-  const { entity, to: targets } = ruleOf(action);
-  const to = command.to ?? (targets.length === 1 ? targets[0]! : undefined);
-  if (!to || !targets.includes(to)) throw new Error(`${action}의 다음 상태가 잘못됐습니다: ${to}`);
+  const { entity, to: targets, keepsStatus } = ruleOf(action);
+  if (Boolean(command.decide) !== (targets.length > 1 && !keepsStatus)) throw new Error(`${action}에는 decide를 ${command.decide ? "줄 수 없습니다" : "줘야 합니다"}.`);
 
   const current = await lockAndLoad(tx, entity, id);
   const refused = refusal(action, actor, current.status, current.facts) ?? reasonRefusal(action, reason);
   if (refused) throw new CommandError(refused.code, refused.message, refused.code === "FORBIDDEN" ? null : current.status);
+
+  const to = keepsStatus ? current.status : command.decide ? await command.decide(current) : targets[0]!;
+  if (!targets.includes(to)) throw new Error(`${action}의 다음 상태가 잘못됐습니다: ${to}`);
 
   const columns: Record<string, unknown> = { ...command.set, status: to };
   if (action in CLOSE_REASONS) columns.close_reason = CLOSE_REASONS[action];

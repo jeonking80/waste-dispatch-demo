@@ -1,4 +1,5 @@
 import { seedBase } from "../../../db/seed/base";
+import { now } from "../clock";
 import { broadcastReset } from "../events/bus";
 import { migrate } from "./migrate";
 import type { Db } from "./types";
@@ -17,7 +18,7 @@ export async function seedIfEmpty(db: Db): Promise<void> {
  */
 export async function resetDb(db: Db): Promise<void> {
   await db.tx(async (tx) => {
-    const sessions = await tx.query<Record<string, unknown>>("SELECT token_hash, scope, user_id, expires_at FROM sessions");
+    const sessions = await tx.query<Record<string, unknown>>("SELECT token_hash, scope, user_id, expires_at FROM sessions WHERE expires_at > $1", [now()]);
     await tx.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
     await migrate({ ...tx, tx: (fn) => fn(tx) });
     await seedBase(tx);

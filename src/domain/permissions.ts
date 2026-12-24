@@ -4,7 +4,7 @@ import type { Grants } from "./actor";
 export const PERMISSIONS = {
   "order.view": { shipper: "own", driver: "own", admin: "any" },
   "order.reassign": { admin: "any" },
-  "account.request": { driver: "own" },
+  "account.request": { driver: "payee" },
   "account.review": { admin: "any" },
   "account.changeForOrg": { admin: "orgPayee" },
   "member.review": { admin: "any" },

@@ -162,6 +162,7 @@ test("상태를 바꾸지 않는 권한도 설계안의 권한표와 같다", ()
   expect(who("account.review")).toEqual(["관리자"]);
   expect(who("account.request", { payee: { userId: "d1", orgId: null } })).toEqual(["기사"]);
   expect(who("account.request", { payee: { userId: null, orgId: "org-c" } })).toEqual([]);
+  expect(who("account.request")).toEqual([]); // 누가 받는지 모르면 허용하지 않는다.
   expect(who("account.changeForOrg", { payee: { userId: null, orgId: "org-c" } })).toEqual(["관리자"]);
   expect(who("account.changeForOrg", { payee: { userId: "d1", orgId: null } })).toEqual([]);
 });

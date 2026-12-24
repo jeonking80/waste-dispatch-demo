@@ -19,6 +19,8 @@ interface Definition<E extends Entity> {
   from: readonly (Status<E> | null)[];
   to: readonly Status<E>[];
   by: Grants;
+  /** 상태는 그대로 두고 기록만 남긴다. */
+  keepsStatus?: true;
   reason?: "required" | "optional";
   /** 막아야 하면 이유를 돌려준다. */
   guard?: (facts: Facts) => string | null;
@@ -137,14 +139,15 @@ export const RULES = {
     label: "수령 확인",
     from: ["AWAITING_RECEIPT"],
     to: ["COMPLETED"],
-    by: { driver: "own", admin: "orgPayee" },
+    by: { driver: "payee", admin: "orgPayee" },
     guard: (f) => (f.disputed ? "이의를 처리한 뒤에 수령을 확인할 수 있습니다." : null),
   }),
   "settlement.dispute": rule("settlement", {
     label: "이의 제기",
     from: ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"],
     to: ["UNPAID", "PARTIAL", "AWAITING_RECEIPT"],
-    by: { shipper: "own", driver: "own", admin: "orgPayee" },
+    by: { shipper: "own", driver: "payee", admin: "orgPayee" },
+    keepsStatus: true,
     reason: "required",
     guard: (f) => (f.disputed ? "이미 처리 중인 이의가 있습니다." : null),
   }),
