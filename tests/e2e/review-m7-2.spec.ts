@@ -97,6 +97,11 @@ test("촬영 모드에서는 1920×1080 한 화면에 모두 들어가고, 장�
   await page.getByRole("button", { name: "시나리오 시작" }).click();
   await expect(page.getByRole("button", { name: "10명이 동시에 수락" })).toBeVisible();
   expect(await top()).toBe(before);
+  // 글꼴이 더 넓은 컴퓨터에서도 그대로다.
+  await page.addStyleTag({ content: "main { letter-spacing: 0.12em }" });
+  expect(await top()).toBe(before);
+  expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([1920, 1080]);
+  await expect(page.getByTestId("recording-mode")).toBeInViewport({ ratio: 1 });
 
   await panel(page).getByRole("button", { name: "접기" }).click();
   await expect(rows(page)).toHaveCount(0);

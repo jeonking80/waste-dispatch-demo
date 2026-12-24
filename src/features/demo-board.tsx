@@ -24,7 +24,7 @@ const VIEWS = [
 
 const FRAME_TITLES: Record<Pane, string> = { 1: "배출자 웹", 2: "기사 앱", 3: "관리자 관제" };
 
-const DARK = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-9";
+const DARK = "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-9";
 const QUIET = `${DARK} border border-white/25 text-slate-100 hover:bg-white/10`;
 
 async function post<T>(path: string, body: object = {}): Promise<T> {
@@ -138,22 +138,26 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
   return (
     <main className={`flex min-h-dvh flex-col bg-stage ${recording ? "lg:h-dvh lg:overflow-hidden" : ""}`}>
       <section className="shrink-0 bg-studio text-white" aria-label="시연 시나리오">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-          <div className="flex items-center gap-2">
+        {/* 촬영하는 폭에서는 글꼴이 넓어도 늘 한 줄이다. 자리가 모자라면 시나리오 이름을 줄인다. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 min-[1800px]:flex-nowrap">
+          <div className="flex shrink-0 items-center gap-2">
             <TruckLogo className="size-7" />
             <h1 className="text-base font-extrabold whitespace-nowrap">스마트배차 시연 스튜디오</h1>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[0.6875rem] leading-4 font-medium whitespace-nowrap text-slate-200">가상 데이터 시연</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 lg:mx-auto">
-            <fieldset className="flex flex-wrap gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:mx-auto min-[1800px]:flex-nowrap">
+            <fieldset className="flex min-w-0 flex-wrap gap-0.5 min-[1800px]:flex-nowrap">
               <legend className="sr-only">시나리오 고르기</legend>
               {SCENARIOS.map(({ id, title }) => (
                 <label
                   key={id}
-                  className="relative flex min-h-11 items-center rounded-full px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-slate-300 hover:bg-white/10 has-checked:bg-white has-checked:text-studio has-focus-visible:outline-2 has-focus-visible:outline-white lg:min-h-9"
+                  title={title}
+                  className="relative flex min-h-11 min-w-0 items-center rounded-full px-2.5 text-[0.8125rem] min-[1800px]:text-xs font-semibold whitespace-nowrap text-slate-300 hover:bg-white/10 has-checked:bg-white has-checked:text-studio has-focus-visible:outline-2 has-focus-visible:outline-white lg:min-h-9"
                 >
                   <input type="radio" name="scenario" className="absolute inset-0 cursor-pointer appearance-none rounded-full outline-none" checked={picked === id} onChange={() => setPicked(id)} />
-                  {id}. {title}
+                  <span className="truncate">
+                    {id}. {title}
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -169,12 +173,12 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
               데이터 초기화
             </button>
           </div>
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden shrink-0 items-center gap-2 lg:flex">
             <div className="flex rounded-lg border border-white/25 p-0.5" role="group" aria-label="장면 전환">
               {VIEWS.map(({ id, label, pane }) => (
                 <button
                   key={id}
-                  className={`min-h-8 rounded-md px-2 text-[0.8125rem] font-semibold whitespace-nowrap ${view === pane ? "bg-white text-studio" : "text-slate-300 hover:bg-white/10"}`}
+                  className={`min-h-8 rounded-md px-2 text-[0.8125rem] min-[1800px]:text-xs font-semibold whitespace-nowrap ${view === pane ? "bg-white text-studio" : "text-slate-300 hover:bg-white/10"}`}
                   aria-pressed={view === pane}
                   data-testid={`studio-view-${id}`}
                   onClick={() => setView(pane)}
