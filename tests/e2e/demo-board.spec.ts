@@ -195,6 +195,23 @@ test("좁은 화면에서는 한 칸씩 바꿔 보고, 새 화면도 360px 폭�
   }
 });
 
+test("화면이 준비되기 전에 누른 버튼과 계정 바꾸기가 무시되지 않는다", async ({ page }) => {
+  // 화면은 바로 보이고 스크립트만 늦게 오는 상황
+  await page.route("**/*.js*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
+  await page.goto("/login", { waitUntil: "commit" });
+  const account = page.getByRole("combobox", { name: "계정" });
+  await expect(page.getByRole("button", { name: "기사 01" })).toBeVisible();
+  // 마우스로 눌러도 닿지 않는다.
+  const box = (await account.boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("select") ?? null, [box.x + 5, box.y + 5])).toBeNull();
+  await account.selectOption({ label: "기사 02" });
+  await expect(page.getByRole("region", { name: "받은 제안", exact: true })).toBeVisible();
+  await expectAccount(page, "기사 02");
+});
+
 test("모든 명령과 화면은 맞는 로그인이 있어야 하고, 거부된 요청은 아무것도 남기지 않는다", async ({ page }) => {
   await page.goto("/demo");
   await start(page, 1);
