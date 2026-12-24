@@ -21,7 +21,7 @@ export default defineConfig({
   // 접속 수를 세는 시험이 있어 한 번에 하나씩 실행한다.
   workers: 1,
   reporter: "list",
-  use: { trace: process.env.CI ? "retain-on-failure" : "off", screenshot: process.env.WDD_SCREENSHOT ? "on" : "off" },
+  use: { trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [
     { name: "demo-on", testMatch: ["panes.spec.ts", "scenario*.spec.ts", "review-*.spec.ts", "exceptions.spec.ts", "demo-board.spec.ts"], use: { baseURL: `http://localhost:${port}` } },
     { name: "demo-off", testMatch: "demo-off.spec.ts", use: { baseURL: `http://localhost:${port + 1}` } },

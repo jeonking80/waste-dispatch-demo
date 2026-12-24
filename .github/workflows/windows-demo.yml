@@ -37,7 +37,3 @@ jobs:
       - run: npx playwright install chromium
       - run: npm run build
       - run: npx playwright test demo-board.spec.ts --project=demo-on
-        env: { WDD_SCREENSHOT: "1" }
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with: { name: windows-screens, path: test-results, retention-days: 7 }
