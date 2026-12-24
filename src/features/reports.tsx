@@ -3,6 +3,7 @@ import { reasonLabel } from "@/domain/reasons";
 import { ALLOWED_DISTANCE_M, EVIDENCE_LABELS, LOCATION_LABELS, type Evidence } from "@/domain/report";
 import { ruleOf } from "@/domain/transitions";
 import type { DispatchSummary, ReportSummary } from "@/server/queries";
+import { CheckIcon, WarningIcon } from "@/ui/icons";
 
 const EVIDENCE = Object.entries(EVIDENCE_LABELS) as [Evidence, string][];
 
@@ -20,16 +21,19 @@ export const problemsOf = ({ location, distance, evidence }: ReportSummary): str
 export function Reports({ reports }: { reports: ReportSummary[] }) {
   if (reports.length === 0) return null;
   return (
-    <ol className="space-y-2 border-l-2 border-stone-300 pl-3" aria-label="완료 보고">
+    <ol className="space-y-2" aria-label="완료 보고">
       {reports.map((r) => (
-        <li key={r.round}>
-          <span className="font-medium">{r.round}차 보고</span> <span className="text-sm text-stone-600">{formatTime(r.at)}</span>
-          {r.distance !== null && (
-            <span className="block">
-              {LOCATION_LABELS[r.location]} · {r.distance.toLocaleString("ko-KR")}m
-            </span>
-          )}
-          <span className={`block ${r.normal ? "" : "font-medium text-red-800"}`}>{r.normal ? "위치와 증빙 정상" : problemsOf(r).join(", ")}</span>
+        <li key={r.round} className={`flex gap-2.5 rounded-xl p-3 ${r.normal ? "bg-slate-50" : "bg-alert-soft"}`}>
+          {r.normal ? <CheckIcon className="mt-0.5 size-5 text-done-ink" /> : <WarningIcon className="mt-0.5 size-5 text-alert-ink" />}
+          <div className="min-w-0">
+            <span className="font-bold">{r.round}차 보고</span> <span className="text-sm text-ink-soft tabular-nums">{formatTime(r.at)}</span>
+            {r.distance !== null && (
+              <span className="block">
+                {LOCATION_LABELS[r.location]} · {r.distance.toLocaleString("ko-KR")}m
+              </span>
+            )}
+            <span className={`block font-semibold ${r.normal ? "text-done-ink" : "text-alert-ink"}`}>{r.normal ? "위치와 증빙 정상" : problemsOf(r).join(", ")}</span>
+          </div>
         </li>
       ))}
     </ol>

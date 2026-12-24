@@ -9,32 +9,34 @@ export function AccountSwitcher({ accounts, current }: { accounts: Account[]; cu
   const roles = [...new Set(accounts.map((a) => a.role))];
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-x-2 border-b border-stone-200 bg-white px-4 py-1.5 text-sm print:hidden">
-      {failed && <p role="alert">계정을 바꾸지 못했습니다. 다시 골라 주세요.</p>}
-      <label className="flex items-center gap-2">
-        계정
-        <select
-          className="min-h-11 rounded-md border border-stone-300 bg-white px-2"
-          value={current ?? ""}
-          onChange={(e) => {
-            const account = accounts.find((a) => a.id === e.target.value);
-            if (account) login(account);
-          }}
-        >
-          {!current && <option value="">선택 안 함</option>}
-          {roles.map((role) => (
-            <optgroup key={role} label={ROLE_LABELS[role]}>
-              {accounts
-                .filter((a) => a.role === role)
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+    <div className="relative min-w-0 print:hidden">
+      <select
+        className="h-10 w-full max-w-36 min-w-0 truncate rounded-lg border border-slate-300 bg-white px-2 text-sm font-medium text-ink"
+        aria-label="계정"
+        value={current ?? ""}
+        onChange={(e) => {
+          const account = accounts.find((a) => a.id === e.target.value);
+          if (account) login(account);
+        }}
+      >
+        {!current && <option value="">계정 고르기</option>}
+        {roles.map((role) => (
+          <optgroup key={role} label={ROLE_LABELS[role]}>
+            {accounts
+              .filter((a) => a.role === role)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </optgroup>
+        ))}
+      </select>
+      {failed && (
+        <p className="absolute top-full right-0 z-30 mt-1 w-52 rounded-lg bg-ink p-3 text-sm text-white" role="alert">
+          계정을 바꾸지 못했습니다. 다시 골라 주세요.
+        </p>
+      )}
     </div>
   );
 }

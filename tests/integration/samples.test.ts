@@ -8,7 +8,7 @@ import { openPglite } from "@/server/db/pglite";
 import { resetDb, seedIfEmpty } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
 import { rush, startScenario } from "@/server/demo/scenarios";
-import { hasOrdersOn, listAccountReviews, listApplicants, listOrders, listSettlements } from "@/server/queries";
+import { countPending, hasOrdersOn, listAccountReviews, listApplicants, listDispatches, listOrders, listSettlements } from "@/server/queries";
 import { expireOrders } from "@/server/sweep";
 import { seedSamples } from "../../db/seed/samples";
 import { ADMIN } from "../support/flow-setup";
@@ -94,4 +94,25 @@ test("시각을 정해 실행하는 일은 동시에 처리하는 다른 일의 
   ]);
   expect(seen.sort()).toEqual(["2026-12-01T00:00:00.000Z", "2026-12-24T00:00:00.000Z"]);
   expect(now().toISOString()).toBe("2026-12-24T00:00:00.000Z");
+});
+
+test("관리자 메뉴의 건수는 각 화면에서 처리할 일의 건수와 같고, 연체이면서 이의가 있는 정산은 한 번만 센다", async () => {
+  setClock(new Date("2026-12-24T14:59:00+09:00"));
+  await resetDb(db, seedSamples);
+  const expected = async () => {
+    const dispatches = await listDispatches(db, ADMIN);
+    return {
+      orders: (await listOrders(db, ADMIN)).filter((o) => o.delayed).length,
+      reviews: dispatches.filter((d) => d.status === "NEEDS_REVIEW").length,
+      settlements: dispatches.filter((d) => d.status === "VERIFIED").length + (await listSettlements(db, ADMIN)).filter((s) => s.overdue || s.disputedBy).length,
+      members: (await listApplicants(db)).length + (await listAccountReviews(db)).length,
+    };
+  };
+  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 3, members: 2 });
+  expect(await countPending(db)).toEqual(await expected());
+
+  await db.query("UPDATE settlements SET disputed_at = now(), disputed_by = 'shipper-a', dispute_reason = 'WRONG_AMOUNT' WHERE id = (SELECT min(id) FROM settlements WHERE status = 'UNPAID' AND disputed_by IS NULL)");
+  expect((await listSettlements(db, ADMIN)).some((s) => s.overdue && s.disputedBy)).toBe(true);
+  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 3, members: 2 });
+  expect(await countPending(db)).toEqual(await expected());
 });

@@ -10,7 +10,7 @@ export default async function NewOrder() {
   const { account, db } = await pageContext("service");
   if (account.role !== "shipper") notFound();
   return (
-    <Page title="주문 등록">
+    <Page role="shipper" title="주문 등록">
       <OrderForm
         role="shipper"
         loading={await listLoadingSites(db, account.orgId)}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { won } from "@/domain/format";
 import { adjustmentProblem } from "@/domain/money";
-import { FIELD, PRIMARY_BUTTON } from "@/ui/styles";
+import { CHOICE, FIELD, PRIMARY_BUTTON } from "@/ui/styles";
 import { useCommand } from "@/ui/use-command";
 
 interface Props {
@@ -33,18 +33,18 @@ export function ResolveForm({ id, total, paid, payments }: Props) {
   const detail = method === "AMOUNT_CORRECTED" ? { amount: difference } : method === "PAYMENT_VOIDED" ? { paymentId } : {};
   return (
     <form
-      className="w-full space-y-3 rounded-md border border-stone-400 p-3"
+      className="w-full space-y-3 rounded-xl border border-slate-300 bg-slate-50 p-4"
       aria-label="이의 처리"
       onSubmit={(e) => {
         e.preventDefault();
         void run({ id, reason: method, ...detail });
       }}
     >
-      <fieldset>
-        <legend className="font-medium">처리 방법</legend>
+      <fieldset className="space-y-2">
+        <legend className="pb-2 font-semibold">처리 방법</legend>
         {methods.map(([value, label]) => (
-          <label key={value} className="flex min-h-11 items-center gap-3">
-            <input type="radio" name="method" className="size-5 accent-emerald-800" checked={method === value} onChange={() => setMethod(value)} />
+          <label key={value} className={CHOICE}>
+            <input type="radio" name="method" className="size-5 accent-brand" checked={method === value} onChange={() => setMethod(value)} />
             {label}
           </label>
         ))}
@@ -52,10 +52,10 @@ export function ResolveForm({ id, total, paid, payments }: Props) {
       {method === "AMOUNT_CORRECTED" && (
         <div className="space-y-1">
           <label className="block space-y-1">
-            <span className="font-medium">조정한 뒤의 정산 금액(원)</span>
+            <span className="font-semibold">조정한 뒤의 정산 금액(원)</span>
             <input className={FIELD} type="number" inputMode="numeric" min={paid} required value={text} onChange={(e) => setText(e.target.value)} />
           </label>
-          <p className="text-sm text-stone-600" role="status">
+          <p className="text-sm text-ink-soft" role="status">
             {Number.isNaN(difference) || difference === 0
               ? `지금 정산 금액은 ${won(total)}입니다. 바꿀 금액을 입력해 주세요.`
               : (problem ?? `조정 항목 ${difference > 0 ? "+" : ""}${won(difference)}을 추가합니다. 남은 금액은 ${won(total + difference - paid)}이 됩니다.`)}
@@ -64,7 +64,7 @@ export function ResolveForm({ id, total, paid, payments }: Props) {
       )}
       {method === "PAYMENT_VOIDED" && (
         <label className="block space-y-1">
-          <span className="font-medium">취소할 지급</span>
+          <span className="font-semibold">취소할 지급</span>
           <select className={FIELD} value={paymentId} onChange={(e) => setPaymentId(Number(e.target.value))}>
             {payments.map((p) => (
               <option key={p.id} value={p.id}>
@@ -79,7 +79,7 @@ export function ResolveForm({ id, total, paid, payments }: Props) {
         이의 처리
       </button>
       {error && (
-        <p className="text-sm text-red-800" role="alert">
+        <p className="text-sm text-alert-ink" role="alert">
           {error}
         </p>
       )}

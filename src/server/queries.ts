@@ -38,8 +38,9 @@ export interface OrderSummary extends Job {
   delayed: boolean;
 }
 
+const DELAYED = `o.status = 'OPEN' AND o.remaining_count > 0 AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')`;
 const ORDER = `${JOB}, o.status, o.required_count AS required, o.remaining_count AS remaining, o.source,
-  o.status = 'OPEN' AND o.remaining_count > 0 AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING') AS delayed`;
+  ${DELAYED} AS delayed`;
 
 export function listOrders(db: Queryable, actor: Actor): Promise<OrderSummary[]> {
   const { sql, key } = visibleOrders(actor);
@@ -143,6 +144,9 @@ export interface SettlementSummary {
   disputeReason: string | null;
 }
 
+/** $n은 오늘 날짜 */
+const overdueOn = (n: number) => `s.status IN ('UNPAID', 'PARTIAL') AND s.due_on < $${n}::date`;
+
 export function listSettlements(db: Queryable, actor: Actor, id: number | null = null): Promise<SettlementSummary[]> {
   const { sql, key } = visibleSettlements(actor);
   return db.query(
@@ -151,7 +155,7 @@ export function listSettlements(db: Queryable, actor: Actor, id: number | null =
             (SELECT coalesce(sum(amount), 0)::bigint FROM ledger_entries l WHERE l.settlement_id = s.id) AS total,
             (SELECT coalesce(sum(amount), 0)::bigint FROM payments m WHERE m.settlement_id = s.id AND m.voided_at IS NULL) AS paid,
             (SELECT label FROM payout_accounts a WHERE a.status = 'ACTIVE' AND a.payee_user_id IS NOT DISTINCT FROM s.payee_user_id AND a.payee_org_id IS NOT DISTINCT FROM s.payee_org_id) AS account,
-            s.account_changed AND s.status <> 'COMPLETED' AS "accountChanged", s.status IN ('UNPAID', 'PARTIAL') AND s.due_on < $3::date AS overdue,
+            s.account_changed AND s.status <> 'COMPLETED' AS "accountChanged", ${overdueOn(3)} AS overdue,
             b.name AS "disputedBy", s.dispute_reason AS "disputeReason"
      FROM settlements s JOIN dispatches d ON d.id = s.dispatch_id JOIN orders o ON o.id = d.order_id
        JOIN organizations g ON g.id = s.payer_org_id JOIN users u ON u.id = d.driver_id LEFT JOIN organizations p ON p.id = s.payee_org_id
@@ -314,6 +318,31 @@ export const listNotices = (db: Queryable, userId: string): Promise<Notice[]> =>
 export async function countUnread(db: Queryable, userId: string): Promise<number> {
   const [row] = await db.query<{ n: number }>("SELECT count(*) AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL", [userId]);
   return row!.n;
+}
+
+/** 관리자가 처리해야 하는 건수 */
+export interface Pending {
+  /** 배차 지연 */
+  orders: number;
+  /** 확인 필요 */
+  reviews: number;
+  /** 확정할 배차와 이의·연체 정산 */
+  settlements: number;
+  /** 회원과 계좌 심사 */
+  members: number;
+}
+
+/** 관리자 메뉴에 붙이는 건수. 관리자 화면에서만 쓴다. */
+export async function countPending(db: Queryable): Promise<Pending> {
+  const [row] = await db.query<Pending>(
+    `SELECT (SELECT count(*) FROM orders o WHERE ${DELAYED}) AS orders,
+            (SELECT count(*) FROM dispatches WHERE status = 'NEEDS_REVIEW') AS reviews,
+            (SELECT count(*) FROM dispatches WHERE status = 'VERIFIED')
+              + (SELECT count(*) FROM settlements s WHERE s.disputed_by IS NOT NULL OR (${overdueOn(1)})) AS settlements,
+            (SELECT count(*) FROM users WHERE approval = 'PENDING') + (SELECT count(*) FROM payout_accounts WHERE status = 'REVIEW' AND payee_user_id IS NOT NULL) AS members`,
+    [kstDate(now())],
+  );
+  return row!;
 }
 
 export interface Vehicle {

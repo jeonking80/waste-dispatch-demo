@@ -6,7 +6,7 @@ import { allowedActions } from "@/server/commands/transition";
 import { pageContext } from "@/server/page";
 import { listDispatches, listPayments, listSettlements, type SettlementSummary } from "@/server/queries";
 import { CommandButton } from "@/ui/command-button";
-import { Card, CardList, Facts, Page, Section } from "@/ui/parts";
+import { Card, CardHead, CardList, Facts, Page, Section } from "@/ui/parts";
 
 export default async function AdminSettlements() {
   const { actor, db } = await pageContext("admin");
@@ -29,7 +29,7 @@ export default async function AdminSettlements() {
   const disputed = cards((s) => s.disputedBy !== null);
   const running = cards((s) => s.disputedBy === null);
   return (
-    <Page title="정산">
+    <Page role="admin" title="정산">
       <Section title="처리할 이의" count={disputed.length}>
         <CardList empty="처리할 이의가 없습니다.">{disputed}</CardList>
       </Section>
@@ -37,13 +37,15 @@ export default async function AdminSettlements() {
         <CardList empty="정산을 확정할 배차가 없습니다.">
           {ready.map((d) => (
             <Card key={d.id}>
+              <CardHead title={`주문 ${d.orderId}번`}>
+                <span className="text-lg font-extrabold text-brand tabular-nums">{won(d.fare)}</span>
+              </CardHead>
               <Facts
                 items={[
-                  ["운행", `${jobTitle(d)} · 주문 ${d.orderId}번`],
+                  ["운행", jobTitle(d)],
                   ["기사", `${d.driver} · ${d.vehicle}`],
                   ["내는 곳", d.shipper],
                   ["받는 곳", d.payee],
-                  ["운송료", won(d.fare)],
                 ]}
               />
               <CommandButton role="admin" action="dispatch.settle" input={{ id: d.id }}>

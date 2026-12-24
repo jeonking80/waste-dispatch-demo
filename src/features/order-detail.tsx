@@ -5,14 +5,15 @@ import type { Db } from "@/server/db";
 import { listDispatches, listHistory, listOffers, listReports, type OrderSummary } from "@/server/queries";
 import { CommandButton } from "@/ui/command-button";
 import { PaneLink } from "@/ui/pane";
-import { CardList, Facts, Page, Section, StatusBadge } from "@/ui/parts";
-import { PRIMARY_BUTTON } from "@/ui/styles";
-import { DeclineOffer } from "./driver-home";
+import { CardList, Notice, Page, Section, StatusBadge } from "@/ui/parts";
+import { CARD, PRIMARY_BUTTON } from "@/ui/styles";
 import { DispatchActions } from "./dispatch-actions";
+import { DispatchSteps } from "./dispatch-steps";
+import { OfferActions } from "./driver-home";
 import { History } from "./history";
 import { JobFacts, jobTitle } from "./job";
 import { DispatchItem, OrderActions } from "./order-actions";
-import { seatsText } from "./order-card";
+import { Seats } from "./order-card";
 import { Reports, causeOf } from "./reports";
 
 export async function ShipperOrder({ db, actor, order }: { db: Db; actor: Actor; order: OrderSummary }) {
@@ -20,19 +21,26 @@ export async function ShipperOrder({ db, actor, order }: { db: Db; actor: Actor;
   const reports = await listReports(db, actor, order.orderId);
   const actions = await Promise.all(dispatches.map((d) => allowedActions(db, actor, "dispatch", d.id)));
   return (
-    <Page title={`주문 ${order.orderId}번`} aside={<StatusBadge entity="order" status={order.status} />}>
-      <Section title={jobTitle(order)}>
-        <JobFacts job={order} extra={[["배차", seatsText(order)]]} />
-        <OrderActions order={order} role="shipper" actions={await allowedActions(db, actor, "order", order.orderId)} />
-      </Section>
-      <Section title="배차 현황" count={dispatches.length}>
-        <CardList empty="아직 수락한 기사가 없습니다.">
-          {dispatches.map((d, i) => (
-            <DispatchItem key={d.id} dispatch={d} reports={reports} role="shipper" actions={actions[i]!} />
-          ))}
-        </CardList>
-      </Section>
-      <History entries={await listHistory(db, actor, order.orderId)} />
+    <Page role="shipper" title={`주문 ${order.orderId}번`} aside={<StatusBadge entity="order" status={order.status} />}>
+      <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[1fr_20rem]">
+        <div className="min-w-0 space-y-6">
+          <Section title="배차 현황" count={dispatches.length}>
+            <CardList empty="아직 수락한 기사가 없습니다.">
+              {dispatches.map((d, i) => (
+                <DispatchItem key={d.id} dispatch={d} reports={reports} role="shipper" actions={actions[i]!} />
+              ))}
+            </CardList>
+          </Section>
+          <History entries={await listHistory(db, actor, order.orderId)} />
+        </div>
+        <div className="-order-1 min-w-0 @4xl:order-none">
+          <Section title={jobTitle(order)} panel>
+            <JobFacts job={order} />
+            <Seats order={order} />
+            <OrderActions order={order} role="shipper" actions={await allowedActions(db, actor, "order", order.orderId)} />
+          </Section>
+        </div>
+      </div>
     </Page>
   );
 }
@@ -46,34 +54,39 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
   const actions = dispatch
     ? await allowedActions(db, actor, "dispatch", dispatch.id)
     : await allowedActions(db, actor, "offer", offer.id);
+  const facts: [string, React.ReactNode][] = [
+    ["배출자", order.shipper],
+    ...(dispatch ? ([["차량", dispatch.vehicle]] as [string, string][]) : []),
+    ...(dispatch && dispatch.payee !== dispatch.driver ? ([["운송료 수령", `${dispatch.payee} (${won(dispatch.fare)})`]] as [string, string][]) : []),
+  ];
   return (
     <Page
+      role="driver"
       title={jobTitle(order)}
       aside={dispatch ? <StatusBadge entity="dispatch" status={dispatch.status} /> : <StatusBadge entity="offer" status={offer.status} />}
     >
-      <Section title="작업 내용">
-        <JobFacts job={order} extra={[["배출자", order.shipper], ...(dispatch ? ([["차량", dispatch.vehicle]] as [string, string][]) : [])]} />
-        {cause && <p className="rounded-md bg-amber-100 p-3 text-amber-950">{cause}</p>}
+      {dispatch && dispatch.status !== "CANCELLED" && (
+        <div className={CARD}>
+          <DispatchSteps status={dispatch.status} />
+        </div>
+      )}
+      {cause && <Notice>{cause}</Notice>}
+      <Section title="작업 내용" panel>
+        <JobFacts job={order} extra={facts} />
         <Reports reports={reports} />
       </Section>
-      {actions.includes("offer.accept") && (
-        <CommandButton role="driver" action="offer.accept" input={{ id: offer.id }}>
-          수락
-        </CommandButton>
-      )}
-      {actions.includes("offer.decline") && <DeclineOffer id={offer.id} />}
+      {!dispatch && actions.length > 0 && <OfferActions id={offer.id} accept={actions.includes("offer.accept")} decline={actions.includes("offer.decline")} />}
       {actions.includes("dispatch.start") && (
         <CommandButton role="driver" action="dispatch.start" input={{ id: dispatch!.id }}>
           운행 시작
         </CommandButton>
       )}
       {actions.includes("dispatch.report") && (
-        <PaneLink className={`${PRIMARY_BUTTON} flex items-center justify-center sm:inline-flex`} href={`/orders/${order.orderId}/report`}>
+        <PaneLink className={PRIMARY_BUTTON} href={`/orders/${order.orderId}/report`}>
           {dispatch!.status === "REWORK" ? "다시 보고" : "완료 보고"}
         </PaneLink>
       )}
       {dispatch && <DispatchActions id={dispatch.id} role="driver" actions={actions} />}
-      {dispatch && dispatch.payee !== dispatch.driver && <Facts items={[["운송료 수령", `${dispatch.payee} (${won(dispatch.fare)})`]]} />}
       <History entries={await listHistory(db, actor, order.orderId)} />
     </Page>
   );

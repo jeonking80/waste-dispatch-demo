@@ -5,21 +5,34 @@ import { pageContext } from "@/server/page";
 import { findDriverAccount, findVehicle, listLoadingSites } from "@/server/queries";
 import { CommandButton } from "@/ui/command-button";
 import { ConfirmCommand } from "@/ui/confirm-command";
-import { Facts, Page, Section } from "@/ui/parts";
+import { BuildingIcon, UserIcon } from "@/ui/icons";
+import { Chip, Facts, Page, Section } from "@/ui/parts";
+import { CARD } from "@/ui/styles";
 
 const APPROVAL_LABELS: Record<Account["approval"], string> = { PENDING: "승인 대기", APPROVED: "승인됨", REJECTED: "반려됨" };
 
 export default async function Me() {
   const { account, db } = await pageContext("service");
-  return <Page title="내 정보">{account.role === "driver" ? <DriverInfo db={db} account={account} /> : <ShipperInfo db={db} account={account} />}</Page>;
+  return <Page role={account.role} title="내 정보">{account.role === "driver" ? <DriverInfo db={db} account={account} /> : <ShipperInfo db={db} account={account} />}</Page>;
 }
+
+const Profile = ({ icon, name, note, children }: { icon: React.ReactNode; name: string | null; note: string; children?: React.ReactNode }) => (
+  <div className={`${CARD} flex items-center gap-4`}>
+    <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-tile-notice text-navy">{icon}</span>
+    <div className="min-w-0 flex-1">
+      <p className="text-xl font-extrabold">{name}</p>
+      <p className="text-ink-soft">{note}</p>
+    </div>
+    {children}
+  </div>
+);
 
 async function ShipperInfo({ db, account }: { db: Db; account: Account }) {
   const sites = await listLoadingSites(db, account.orgId);
   return (
     <>
-      <Facts items={[["업체", account.orgName]]} />
-      <Section title="상차 현장" count={sites.length}>
+      <Profile icon={<BuildingIcon className="size-7" />} name={account.orgName} note="배출자" />
+      <Section title="상차 현장" count={sites.length} panel>
         <Facts items={sites.map((s) => [s.name, `${s.zone}권역`])} />
       </Section>
     </>
@@ -31,14 +44,10 @@ async function DriverInfo({ db, account }: { db: Db; account: Account }) {
   const payout = await findDriverAccount(db, account.id);
   return (
     <>
-      <Facts
-        items={[
-          ["이름", account.name],
-          ["소속", account.orgName ?? "개인"],
-          ["승인", APPROVAL_LABELS[account.approval]],
-        ]}
-      />
-      <Section title="차량">
+      <Profile icon={<UserIcon className="size-7" />} name={account.name} note={account.orgName ? `${account.orgName} 소속` : "개인"}>
+        <Chip tone={account.approval === "APPROVED" ? "bg-done text-done-ink" : "bg-attention text-attention-ink"}>{APPROVAL_LABELS[account.approval]}</Chip>
+      </Profile>
+      <Section title="차량" panel>
         <Facts
           items={[
             ["차량", `${vehicle.id} · ${vehicle.tonnage}톤`],
@@ -47,16 +56,16 @@ async function DriverInfo({ db, account }: { db: Db; account: Account }) {
           ]}
         />
       </Section>
-      <Section title="휴무">
+      <Section title="휴무" panel>
         <p>{vehicle.onBreak ? "휴무 중입니다. 새 제안을 받지 않습니다." : "새 제안을 받고 있습니다."}</p>
-        <p className="text-sm text-stone-600">이미 받은 제안과 확정된 배차는 휴무로 바꿔도 그대로입니다.</p>
+        <p className="text-sm text-ink-soft">이미 받은 제안과 확정된 배차는 휴무로 바꿔도 그대로입니다.</p>
         {account.approval === "APPROVED" && (
           <CommandButton role="driver" action={vehicle.onBreak ? "vehicle.endBreak" : "vehicle.startBreak"} input={{}}>
             {vehicle.onBreak ? "휴무 해제" : "휴무 시작"}
           </CommandButton>
         )}
       </Section>
-      <Section title="수령 계좌">
+      <Section title="수령 계좌" panel>
         {account.orgName ? (
           <p>운송료는 소속 업체 {account.orgName}에서 받습니다. 계좌를 바꾸려면 업체가 관리자에게 요청합니다.</p>
         ) : (

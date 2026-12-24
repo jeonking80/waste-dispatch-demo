@@ -32,7 +32,7 @@ export function ConfirmCommand({ role, action, input, label, note }: Props) {
     );
   }
   return (
-    <div className="space-y-3 rounded-md border border-stone-400 p-3" role="group" aria-label={label}>
+    <div className="space-y-3 w-full rounded-xl border border-slate-300 bg-slate-50 p-4" role="group" aria-label={label}>
       <p>{note}</p>
       {reasons.length > 0 && (
         <label className="block space-y-1">
@@ -47,7 +47,7 @@ export function ConfirmCommand({ role, action, input, label, note }: Props) {
           </select>
         </label>
       )}
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-2 @lg:flex-row">
         <button className={PRIMARY_BUTTON} disabled={busy || (required && !reason)} onClick={() => run(reason ? { ...input, reason } : input)}>
           {label} 확정
         </button>
@@ -56,7 +56,7 @@ export function ConfirmCommand({ role, action, input, label, note }: Props) {
         </button>
       </div>
       {error && (
-        <p className="text-sm text-red-800" role="alert">
+        <p className="text-sm text-alert-ink" role="alert">
           {error}
         </p>
       )}

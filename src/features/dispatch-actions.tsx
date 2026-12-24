@@ -19,7 +19,7 @@ export function DispatchActions({ id, role, actions }: { id: number; role: Role;
   const confirm = actions.includes("dispatch.confirm");
   if (!confirm && shown.length === 0) return null;
   return (
-    <div className="flex flex-col items-stretch gap-3 sm:items-start">
+    <div className="flex flex-col items-stretch gap-3 @lg:flex-row @lg:flex-wrap @lg:items-start">
       {confirm && (
         <CommandButton role={role} action="dispatch.confirm" input={{ id }}>
           완료 확인

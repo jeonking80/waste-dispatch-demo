@@ -5,7 +5,7 @@ import { CommandButton } from "@/ui/command-button";
 import { ConfirmCommand } from "@/ui/confirm-command";
 import { Card, CardList, Facts, Page, Section } from "@/ui/parts";
 
-const BUTTONS = "flex flex-col items-stretch gap-3 sm:items-start";
+const BUTTONS = "flex flex-col gap-2 @lg:flex-row @lg:flex-wrap";
 
 export default async function AdminMembers() {
   const { db } = await pageContext("admin");
@@ -13,12 +13,12 @@ export default async function AdminMembers() {
   const reviews = await listAccountReviews(db);
   const orgs = await listOrgAccounts(db);
   return (
-    <Page title="회원">
+    <Page role="admin" title="회원">
       <Section title="회원 심사" count={applicants.length}>
         <CardList empty="심사할 회원이 없습니다.">
           {applicants.map((a) => (
             <Card key={a.driverId}>
-              <h3 className="font-semibold">{a.driver}</h3>
+              <h3 className="text-lg font-bold">{a.driver}</h3>
               <Facts
                 items={[
                   ["소속", a.org ?? "개인"],
@@ -41,7 +41,7 @@ export default async function AdminMembers() {
         <CardList empty="심사할 계좌 변경이 없습니다.">
           {reviews.map((a) => (
             <Card key={a.reviewId}>
-              <h3 className="font-semibold">{a.payee}</h3>
+              <h3 className="text-lg font-bold">{a.payee}</h3>
               <Facts items={[["지금 계좌", a.current], ["바꿀 계좌", a.review]]} />
               <div className={BUTTONS}>
                 <CommandButton role="admin" action="account.approve" input={{ id: a.reviewId }}>
@@ -57,7 +57,7 @@ export default async function AdminMembers() {
         <CardList empty="운반업체가 없습니다.">
           {orgs.map((a) => (
             <Card key={a.payeeId}>
-              <h3 className="font-semibold">{a.payee}</h3>
+              <h3 className="text-lg font-bold">{a.payee}</h3>
               <Facts items={[["지금 계좌", a.current]]} />
               <ConfirmCommand
                 role="admin"

@@ -7,7 +7,7 @@ import { pageContext, pageId } from "@/server/page";
 import { listDispatches } from "@/server/queries";
 import { PaneLink } from "@/ui/pane";
 import { Facts, Page } from "@/ui/parts";
-import { LINK } from "@/ui/styles";
+import { CARD, LINK } from "@/ui/styles";
 
 export default async function Report({ params }: { params: Promise<{ id: string }> }) {
   const { account, actor, db } = await pageContext("service");
@@ -17,8 +17,10 @@ export default async function Report({ params }: { params: Promise<{ id: string 
   const open = (await allowedActions(db, actor, "dispatch", dispatch.id)).includes("dispatch.report");
   const cause = causeOf(dispatch);
   return (
-    <Page title="완료 보고">
-      <Facts items={[["운행", jobTitle(dispatch)], ["하차지", dispatch.unloading], ...(cause ? ([["사유", cause]] as [string, string][]) : [])]} />
+    <Page role="driver" title="완료 보고">
+      <div className={CARD}>
+        <Facts items={[["운행", jobTitle(dispatch)], ["하차지", dispatch.unloading], ...(cause ? ([["사유", cause]] as [string, string][]) : [])]} />
+      </div>
       {open ? (
         <ReportForm dispatchId={dispatch.id} orderId={orderId} />
       ) : (

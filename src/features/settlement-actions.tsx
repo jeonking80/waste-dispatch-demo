@@ -21,7 +21,7 @@ export function SettlementActions({ settlement: s, payments, role, actions }: Pr
   // 업체 로그인이 없는 소속 업체의 일은 관리자가 대신한다.
   const onBehalf = role === "admin" ? " 대행" : "";
   return (
-    <div className="flex flex-col items-stretch gap-3 sm:items-start print:hidden">
+    <div className="flex flex-col items-stretch gap-3 @lg:items-start print:hidden">
       {/* 남은 금액이 바뀌면 입력을 새로 시작한다. */}
       {actions.includes("settlement.pay") && <PayForm key={`pay-${remaining}`} id={s.id} remaining={remaining} disputed={s.disputedBy !== null} />}
       {actions.includes("settlement.receive") && (

@@ -1,1 +1,55 @@
 @import "tailwindcss";
+
+/* 스마트배차 디자인 토큰. 화면에서는 bg-brand, text-ink-soft처럼 이름으로만 쓴다. */
+@theme {
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif;
+
+  --color-brand: #2563eb;
+  --color-brand-dark: #1d4ed8;
+  --color-navy: #0f2744;
+  --color-banner: #0f3557;
+  --color-banner-light: #133e68;
+  --color-app: #f3f5f9;
+  --color-desk: #f4f6fa;
+  --color-line: #e2e8f0;
+  --color-ink: #0f172a;
+  --color-ink-soft: #475569;
+
+  /* 기사 홈 타일 */
+  --color-tile-dispatch: #0d9488;
+  --color-tile-settlement: #47658a;
+  --color-tile-notice: #e0f2fe;
+
+  /* 칩과 상태 뱃지 */
+  --color-tonnage: #ffedd5;
+  --color-tonnage-ink: #c2410c;
+  --color-waste: #eef2f6;
+  --color-slot: #0ea5a4;
+  --color-waiting: #f1f5f9;
+  --color-active: #dbeafe;
+  --color-active-ink: #1d4ed8;
+  --color-attention: #fef3c7;
+  --color-attention-ink: #92400e;
+  --color-done: #dcfce7;
+  --color-done-ink: #166534;
+  --color-alert: #dc2626;
+  --color-alert-soft: #fef2f2;
+  --color-alert-ink: #b91c1c;
+
+  --shadow-card: 0 1px 3px rgb(15 23 42 / 0.06);
+}
+
+@layer base {
+  html {
+    /* 고정된 위아래 막대에 가려지지 않는 곳까지 스크롤한다. */
+    scroll-padding: 5rem 0 6rem;
+  }
+  body {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}

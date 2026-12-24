@@ -13,7 +13,7 @@ export function CommandButton({ role, action, input, children }: { role: Role; a
         {children}
       </button>
       {error && (
-        <p className="pt-2 text-sm text-red-800" role="alert">
+        <p className="pt-2 text-sm text-alert-ink" role="alert">
           {error}
         </p>
       )}

@@ -25,13 +25,13 @@ export default async function AdminLogs({ searchParams }: { searchParams: Promis
   const entries = found.slice(0, PAGE_SIZE);
   const base = kind ? `/admin/logs?kind=${kind}` : "/admin/logs";
   return (
-    <Page title="활동 기록">
+    <Page role="admin" title="활동 기록">
       <FilterLinks
         label="종류 필터"
         current={kind}
         options={[null, ...Object.keys(KINDS)].map((k) => ({ value: k, label: k ? KINDS[k]!.label : "전체", href: k ? `/admin/logs?kind=${k}` : "/admin/logs" }))}
       />
-      {kind === null && <p className="text-stone-600">정원이 차거나 모집이 끝나 마감된 제안은 &lsquo;제안&rsquo;을 골랐을 때만 보입니다.</p>}
+      {kind === null && <p className="text-ink-soft">정원이 차거나 모집이 끝나 마감된 제안은 &lsquo;제안&rsquo;을 골랐을 때만 보입니다.</p>}
       <History title={before ? "이전 기록" : "최근 기록"} entries={entries} links />
       <div className="flex gap-6">
         {found.length > PAGE_SIZE && (

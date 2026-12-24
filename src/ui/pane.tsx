@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, use, useCallback, useSyncExternalStore, type ComponentProps } from "react";
 
 const PanePrefix = createContext("");
@@ -39,8 +39,23 @@ export function usePaneRouter() {
   };
 }
 
+/** 칸 앞부분을 뺀 지금 주소. 서버와 브라우저에서 같은 값이 나온다. */
+export function usePanePath(): string {
+  const prefix = use(PanePrefix);
+  const path = usePathname();
+  return (prefix && (path === prefix || path.startsWith(`${prefix}/`)) ? path.slice(prefix.length) : path) || "/";
+}
+
 /** 앱 안의 이동은 모두 이 링크를 쓴다. next/link를 바로 쓰면 칸을 벗어난다. */
 export function PaneLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const url = usePaneUrl();
   return <Link href={url(href)} {...props} />;
+}
+
+/** 메뉴의 링크. 지금 있는 화면이면 aria-current로 알리고, 모양은 aria-[current=page]로 바꾼다. */
+export function MenuLink({ href, ...props }: ComponentProps<typeof PaneLink>) {
+  const path = usePanePath();
+  const home = href === "/" || href === "/admin";
+  const here = path === href || (!home && path.startsWith(`${href}/`));
+  return <PaneLink href={href} aria-current={here ? "page" : undefined} {...props} />;
 }

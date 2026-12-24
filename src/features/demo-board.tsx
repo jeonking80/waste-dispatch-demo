@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { panePrefix } from "@/domain/pane";
 import { BOARD, SCENARIOS, type ScenarioId } from "@/domain/scenarios";
+import { TruckLogo } from "@/ui/icons";
+import { DemoBadge, Notice } from "@/ui/parts";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/ui/styles";
 
 const LOGINS = ["/login", "/login", "/admin/login"];
@@ -66,20 +68,24 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
 
   return (
     <main className="space-y-4 p-3">
-      <section className="space-y-3 rounded-md border border-stone-300 bg-white p-4" aria-label="시연 시나리오">
+      <section className="@container space-y-3 rounded-2xl border border-line bg-white p-4 shadow-card" aria-label="시연 시나리오">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-bold">시연 보드</h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <TruckLogo />
+            <h1 className="text-xl font-extrabold">시연 보드</h1>
+            <DemoBadge />
+          </div>
           <button className={SECONDARY_BUTTON} disabled={busy} onClick={reset}>
             데이터 초기화
           </button>
         </div>
-        {!fresh && <p className="rounded-md bg-amber-100 p-3 text-amber-950">오늘 운행하는 주문이 없습니다. 데이터를 초기화하면 샘플 날짜가 오늘에 맞춰집니다.</p>}
+        {!fresh && <Notice>오늘 운행하는 주문이 없습니다. 데이터를 초기화하면 샘플 날짜가 오늘에 맞춰집니다.</Notice>}
         <fieldset>
           <legend className="sr-only">시나리오 고르기</legend>
           <div className="flex flex-wrap gap-x-5">
             {SCENARIOS.map(({ id, title }) => (
               <label key={id} className="flex min-h-11 items-center gap-2">
-                <input type="radio" name="scenario" className="size-5 accent-emerald-800" checked={picked === id} onChange={() => setPicked(id)} />
+                <input type="radio" name="scenario" className="size-5 accent-brand" checked={picked === id} onChange={() => setPicked(id)} />
                 {id}. {title}
               </label>
             ))}
@@ -98,7 +104,7 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
         </div>
         <details open>
           <summary className="min-h-11 cursor-pointer content-center font-semibold">진행 순서</summary>
-          <p className="pb-2 text-stone-600">준비: {scenario.ready}</p>
+          <p className="pb-2 text-ink-soft">준비: {scenario.ready}</p>
           <ol className="list-decimal space-y-1 pl-6 lg:columns-2 lg:gap-12" aria-label="진행 순서">
             {scenario.steps.map(([who, text]) => (
               <li key={text} className="break-inside-avoid">
@@ -114,7 +120,7 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
         {BOARD.map(({ pane, title }) => (
           <button
             key={pane}
-            className={`min-h-11 flex-1 rounded-md border px-3 ${shown === pane ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white"}`}
+            className={`min-h-11 flex-1 rounded-xl border px-3 font-semibold ${shown === pane ? "border-brand bg-brand text-white" : "border-slate-300 bg-white"}`}
             aria-pressed={shown === pane}
             onClick={() => setShown(pane)}
           >
@@ -133,9 +139,9 @@ export function DemoBoard({ hasToday }: { hasToday: boolean }) {
               </a>
             </div>
             {busy ? (
-              <p className="h-[80dvh] content-center rounded-md border border-stone-300 bg-white text-center text-stone-600">준비하고 있습니다.</p>
+              <p className="h-[80dvh] content-center rounded-xl border border-slate-300 bg-white text-center text-ink-soft">준비하고 있습니다.</p>
             ) : (
-              <iframe className="h-[80dvh] w-full rounded-md border border-stone-300 bg-white" title={title} src={panePrefix(pane) + paths[i]!} />
+              <iframe className="h-[80dvh] w-full rounded-xl border border-slate-300 bg-white" title={title} src={panePrefix(pane) + paths[i]!} />
             )}
           </section>
         ))}

@@ -2,7 +2,7 @@ import type { Role } from "@/domain/actor";
 import type { Action } from "@/domain/transitions";
 import type { DispatchSummary, OrderSummary, ReportSummary } from "@/server/queries";
 import { ConfirmCommand } from "@/ui/confirm-command";
-import { Card, Facts, StatusBadge } from "@/ui/parts";
+import { Card, CardHead, Facts, StatusBadge } from "@/ui/parts";
 import { DispatchActions } from "./dispatch-actions";
 import { Reports, causeOf } from "./reports";
 
@@ -10,7 +10,7 @@ import { Reports, causeOf } from "./reports";
 export function OrderActions({ order, role, actions }: { order: OrderSummary; role: Role; actions: Action[] }) {
   if (!actions.includes("order.close") && !actions.includes("order.cancel")) return null;
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div className="flex flex-col gap-3 @lg:flex-row @lg:flex-wrap">
       {actions.includes("order.close") && (
         <ConfirmCommand
           role={role}
@@ -38,12 +38,9 @@ export function DispatchItem({ dispatch: d, reports, role, actions }: { dispatch
   const cause = causeOf(d);
   return (
     <Card>
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="font-semibold">
-          {d.driver} · {d.vehicle}
-        </h3>
+      <CardHead title={`${d.driver} · ${d.vehicle}`}>
         <StatusBadge entity="dispatch" status={d.status} />
-      </div>
+      </CardHead>
       <Facts
         items={[
           ...(d.replaced ? ([["재배정", `취소된 ${d.replaced}의 배차를 대신함`]] as [string, string][]) : []),
