@@ -2,6 +2,7 @@
 // 사용법: node scripts/check-runtime.mjs dev|start   (start는 next build를 먼저 실행해야 한다)
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,6 +15,17 @@ const HMR_FILE = "src/server/db/index.ts";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "wdd-runtime-"));
 const basePort = mode === "dev" ? 3220 : 3230;
 const running = new Set();
+let cookie = ""; // 로그인은 서버를 다시 켜도 남아 있어야 하므로 한 번만 한다.
+const ORDER = {
+  loadingSiteId: "loading-01",
+  unloadingSiteId: "unloading-01",
+  wasteType: "CONCRETE",
+  tonnage: 15,
+  date: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10),
+  slot: 1,
+  fare: 1000,
+  count: 1,
+};
 
 async function start(command, port, { dataDir = path.join(root, "data") } = {}) {
   const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", command, "-p", String(port)], {
@@ -27,7 +39,19 @@ async function start(command, port, { dataDir = path.join(root, "data") } = {}) 
     url: (p) => `http://localhost:${port}${p}`,
     log: () => log,
     stats: async () => (await fetch(server.url("/api/demo/stats"))).json(),
-    ping: async () => assert.equal((await fetch(server.url("/api/demo/ping"), { method: "POST" })).status, 200),
+    login: async () => {
+      const response = await fetch(server.url("/api/demo/login"), { method: "POST", body: JSON.stringify({ accountId: "shipper-a" }) });
+      cookie = response.headers.get("set-cookie").split(";")[0];
+    },
+    /** 주문 1건을 등록한다. 기록(events)이 1건 늘어난다. */
+    write: async () => {
+      const response = await fetch(server.url("/api/service/commands/order.create"), {
+        method: "POST",
+        headers: { cookie, "Idempotency-Key": randomUUID() },
+        body: JSON.stringify(ORDER),
+      });
+      assert.equal(response.status, 200, await response.text());
+    },
     killNow: () => process.kill(-child.pid, "SIGKILL"),
     async kill() {
       if (!running.delete(server)) return;
@@ -56,7 +80,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 try {
   let server = await start(mode, basePort);
-  await Promise.all(Array.from({ length: 5 }, () => server.ping()));
+  await server.login();
+  await Promise.all(Array.from({ length: 5 }, () => server.write()));
   assert.equal((await server.stats()).events, 5);
 
   if (mode === "dev") {
@@ -69,7 +94,7 @@ try {
         opens = (await server.stats()).dbOpens;
       }
       assert.equal(opens, i * 100 + 1, "코드가 반영되고 DB는 한 번만 열려 있어야 한다");
-      await server.ping();
+      await server.write();
     }
     fs.writeFileSync(HMR_FILE, original);
     assert.equal((await server.stats()).events, 8);
@@ -80,13 +105,13 @@ try {
   const second = await start("start", basePort + 1);
   assert.equal((await fetch(second.url("/api/demo/stats"))).status, 500);
   assert.match(second.log(), /DataDirInUseError/);
-  await server.ping();
+  await server.write();
   assert.equal((await server.stats()).events, before + 1);
   console.log("통과: 같은 폴더를 여는 두 번째 서버는 거부되고 첫 서버는 그대로 동작한다");
 
   // 기록 직후 강제 종료를 되풀이한다.
   for (let i = 1; i <= 2; i++) {
-    await server.ping();
+    await server.write();
     await server.kill();
     server = await start(mode, basePort);
     assert.equal((await server.stats()).events, before + 1 + i);

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { LOGIN, type Scope } from "@/domain/accounts";
-import { coalesce } from "./coalesce";
+import { coalesce } from "@/lib/coalesce";
 import { usePaneUrl } from "./pane";
 
 const RETRY_MS = 3000;

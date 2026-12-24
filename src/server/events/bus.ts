@@ -2,14 +2,8 @@ import type { Actor } from "@/domain/actor";
 import { now } from "../clock";
 import type { Db, Queryable } from "../db/types";
 
-export interface ChangeEvent {
-  id: number;
-  topic: string;
-}
-
-export type Signal = ({ type: "change" } & ChangeEvent) | { type: "reset" };
-
-type Listener = (signal: Signal) => void;
+/** 새 변경이 저장됐다는 신호. 무엇이 바뀌었는지는 받는 쪽이 자기 권한으로 DB에서 읽는다. */
+type Listener = () => void;
 
 const store = globalThis as typeof globalThis & { __wddListeners?: Set<Listener> };
 const listeners = (store.__wddListeners ??= new Set<Listener>());
@@ -24,10 +18,10 @@ export function listenerCount(): number {
 }
 
 /** 한 화면의 문제가 다른 화면이나 이미 저장된 변경에 영향을 주지 않게 한다. */
-function broadcast(signal: Signal): void {
+function broadcast(): void {
   for (const listener of [...listeners]) {
     try {
-      listener(signal);
+      listener();
     } catch (error) {
       console.error("변경 알림 전달 실패", error);
     }
@@ -35,9 +29,7 @@ function broadcast(signal: Signal): void {
 }
 
 /** 데이터를 초기화한 뒤 부른다. 열려 있는 화면이 모두 다시 불러온다. */
-export function broadcastReset(): void {
-  broadcast({ type: "reset" });
-}
+export const broadcastReset = broadcast;
 
 /** 기록 1건. 화면에는 "대상:번호"만 보낸다. */
 export interface NewEvent {
@@ -58,17 +50,17 @@ export type Emit = (event: NewEvent) => Promise<void>;
  * 실패하면 둘 다 되돌리고 알림도 보내지 않는다.
  */
 export async function mutate<T>(db: Db, fn: (tx: Queryable, emit: Emit) => Promise<T>): Promise<T> {
-  const saved: ChangeEvent[] = [];
+  let changed = false;
   const result = await db.tx((tx) =>
     fn(tx, async ({ entity, entityId, action, actor, orderId, from, to, reason }) => {
-      const [row] = await tx.query<ChangeEvent>(
+      await tx.query(
         `INSERT INTO events (entity, entity_id, order_id, action, from_status, to_status, actor_role, actor_id, reason, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, topic`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [entity, String(entityId), orderId ?? null, action, from ?? null, to ?? null, actor.role, actor.id, reason ?? null, now()],
       );
-      saved.push(row!);
+      changed = true;
     }),
   );
-  for (const event of saved) broadcast({ type: "change", ...event });
+  if (changed) broadcast();
   return result;
 }

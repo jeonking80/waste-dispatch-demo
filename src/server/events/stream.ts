@@ -1,5 +1,8 @@
+import type { Actor } from "@/domain/actor";
+import { coalesce } from "@/lib/coalesce";
 import type { Db } from "../db";
-import { subscribe, type ChangeEvent } from "./bus";
+import { visibleChanges } from "../visibility";
+import { subscribe } from "./bus";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -17,23 +20,26 @@ function readCursor(request: Request): Cursor | null {
 }
 
 /**
- * 변경 알림(SSE). 어느 건이 바뀌었는지만 보내고 내용은 보내지 않는다.
+ * 변경 알림(SSE). 볼 수 있는 변경의 "대상:번호"만 보내고 내용은 보내지 않는다.
  *
  * - ready: 연결됨. 화면은 이때 최신 내용을 다시 조회한다.
  * - change: 변경 1건
  * - reset: 데이터가 초기화됨. 화면은 처음부터 다시 불러온다.
+ *
+ * 변경이 생겼다는 신호를 받으면 마지막 위치 뒤의 변경을 DB에서 읽어 보낸다. 새로 생긴 변경과
+ * 끊긴 사이에 놓친 변경이 같은 길을 지나므로, 권한 검사도 순서도 한 곳에서만 정해진다.
+ * 번호가 작은 변경이 먼저 저장된다는 전제가 있다. 연결이 하나인 PGlite에서는 늘 그렇다.
  */
-export function eventStream(request: Request, db: Db): Response {
+export function eventStream(request: Request, db: Db, actor: Actor): Response {
   const encoder = new TextEncoder();
+  const { sql, key } = visibleChanges(actor);
   let stop = () => {};
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
-      let instance = "";
-      let sent = 0;
-      // 배열이면 위치를 맞추는 중이다. 그동안 온 변경은 모아 두었다가 이어서 보낸다.
-      let pending: ChangeEvent[] | null = [];
+      let ready = false;
+      let cursor = readCursor(request);
 
       const send = (text: string) => {
         if (closed) return;
@@ -43,51 +49,36 @@ export function eventStream(request: Request, db: Db): Response {
           stop(); // 이미 끊긴 연결
         }
       };
-      const sendAt = (id: number, event: string, data: object) => {
-        sent = id;
-        send(`id: ${instance}-${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
-      const sendChange = (event: ChangeEvent) => {
-        if (event.id > sent) sendAt(event.id, "change", { topic: event.topic });
+      const sendAt = (at: Cursor, event: string, data: object) => {
+        cursor = at;
+        send(`id: ${at.instance}-${at.id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
 
-      const sync = async (cursor: Cursor | null, forceReset: boolean) => {
+      const pump = async () => {
         if (closed) return;
-        pending = [];
         try {
-          const [row] = await db.query<{ instance: string; latest: number }>(
-            "SELECT id AS instance, (SELECT coalesce(max(id), 0) FROM events) AS latest FROM db_instance",
+          // 초기화와 겹쳐도 섞이지 않도록 한 문장으로 읽는다.
+          const rows = await db.query<{ instance: string; latest: number; id: number | null; topic: string }>(
+            `SELECT i.id AS instance, (SELECT coalesce(max(id), 0) FROM events) AS latest, e.id, e.topic
+             FROM db_instance i LEFT JOIN events e ON e.id > $2 AND ${sql} ORDER BY e.id`,
+            [key, cursor?.id ?? Number.MAX_SAFE_INTEGER],
           );
-          instance = row!.instance;
-          const latest = Number(row!.latest);
-          if (forceReset || (cursor && cursor.instance !== instance)) {
-            sendAt(latest, "reset", {});
-          } else if (!cursor || cursor.id > latest) {
-            sendAt(latest, "ready", {});
+          const { instance, latest } = rows[0]!;
+          if (cursor && cursor.instance !== instance) {
+            sendAt({ instance, id: latest }, "reset", {});
           } else {
-            sendAt(cursor.id, "ready", {});
-            const missed = await db.query<ChangeEvent>("SELECT id, topic FROM events WHERE id > $1 ORDER BY id", [cursor.id]);
-            missed.forEach(sendChange);
+            if (!ready) sendAt({ instance, id: cursor && cursor.id <= latest ? cursor.id : latest }, "ready", {});
+            for (const { id, topic } of rows) if (id !== null) sendAt({ instance, id }, "change", { topic });
           }
-          const buffered = pending;
-          pending = null;
-          buffered.forEach(sendChange);
+          ready = true;
         } catch (error) {
           console.error("변경 알림 연결 실패", error);
           stop(); // 화면이 다시 연결한다.
         }
       };
 
-      let queue = Promise.resolve();
-      // 놓친 변경을 조회하는 동안 생긴 변경도 빠지지 않도록 먼저 구독한다.
-      const unsubscribe = subscribe((signal) => {
-        if (signal.type === "reset") {
-          pending = []; // 위치를 다시 맞출 때까지 새 변경을 이전 위치로 보내지 않는다.
-          queue = queue.then(() => sync(null, true));
-        }
-        else if (pending) pending.push(signal);
-        else sendChange(signal);
-      });
+      const next = coalesce(pump);
+      const unsubscribe = subscribe(() => void next());
       const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
       stop = () => {
         if (closed) return;
@@ -105,8 +96,7 @@ export function eventStream(request: Request, db: Db): Response {
       if (request.signal.aborted) return stop();
 
       send("retry: 1000\n");
-      queue = queue.then(() => sync(readCursor(request), false));
-      await queue;
+      await next();
     },
     cancel() {
       stop();

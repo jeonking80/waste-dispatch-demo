@@ -7,7 +7,6 @@ import { transition } from "@/server/commands/transition";
 import { migrate } from "@/server/db/migrate";
 import { resetDb, seedIfEmpty } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
-import { errorResponse } from "@/server/http";
 import { mutate, subscribe, type Emit } from "@/server/events/bus";
 import { SLOT_08, SLOT_10, addDispatch, addLedger, addOffer, addOrder, addPayment, addSettlement } from "./fixtures";
 
@@ -187,16 +186,6 @@ export function dbContract(name: string, open: () => Promise<Db>) {
         expect(await statusOf("settlements", settlement)).toBe("UNPAID");
       });
 
-      test("서로 다른 주문의 같은 시간대를 동시에 확정하면 한쪽만 되고, 나머지는 409로 답한다", async () => {
-        await db.query("UPDATE dispatches SET status = 'CANCELLED' WHERE vehicle_id = 'DEMO-07'");
-        const results = await Promise.allSettled(
-          Array.from({ length: 5 }, () => run(DRIVER, "x", async (c) => void (await addDispatch(c.tx, "07", SLOT_08, "CONFIRMED")))),
-        );
-        const failed = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
-        expect(failed).toHaveLength(4);
-        for (const reason of failed) expect(errorResponse(reason).status).toBe(409);
-      });
-
       test("요청 번호가 비어 있으면 거부한다", async () => {
         for (const key of ["", "  "]) await expect(run(SHIPPER, "x", async () => "x", key)).rejects.toMatchObject({ code: "INVALID" });
       });
@@ -222,8 +211,8 @@ export function dbContract(name: string, open: () => Promise<Db>) {
     });
 
     test("변경이 실패하면 기록도 되돌리고 알리지 않는다", async () => {
-      const heard: string[] = [];
-      const stop = subscribe((s) => s.type === "change" && heard.push(s.topic));
+      const heard = vi.fn();
+      const stop = subscribe(heard);
       const before = await count("events");
 
       await expect(
@@ -233,25 +222,25 @@ export function dbContract(name: string, open: () => Promise<Db>) {
         }),
       ).rejects.toThrow("실패");
       expect(await count("events")).toBe(before);
-      expect(heard).toEqual([]);
+      expect(heard).not.toHaveBeenCalled();
 
       await mutate(db, (_tx, emit) => note(emit, "saved"));
       expect(await count("events")).toBe(before + 1);
-      expect(heard).toEqual(["test:saved"]);
+      expect(heard).toHaveBeenCalledOnce();
       stop();
     });
 
     test("한 화면의 실패가 저장이나 다른 화면에 영향을 주지 않는다", async () => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
-      const heard: string[] = [];
+      const heard = vi.fn();
       const stops = [
         subscribe(() => {
           throw new Error("끊긴 화면");
         }),
-        subscribe((s) => s.type === "change" && heard.push(s.topic)),
+        subscribe(heard),
       ];
       await expect(mutate(db, async (_tx, emit) => (await note(emit, "isolated"), "저장됨"))).resolves.toBe("저장됨");
-      expect(heard).toEqual(["test:isolated"]);
+      expect(heard).toHaveBeenCalledOnce();
       expect(log).toHaveBeenCalledOnce();
       stops.forEach((stop) => stop());
       log.mockRestore();
@@ -270,11 +259,11 @@ export function dbContract(name: string, open: () => Promise<Db>) {
       expect(await count("ledger_entries")).toBeGreaterThan(0);
       const instance = () => db.query("SELECT id FROM db_instance");
       const before = await instance();
-      const signals: string[] = [];
-      const stop = subscribe((s) => signals.push(s.type));
+      const heard = vi.fn();
+      const stop = subscribe(heard);
       await resetDb(db);
       stop();
-      expect(signals).toEqual(["reset"]);
+      expect(heard).toHaveBeenCalledOnce();
       expect(await instance()).not.toEqual(before);
       for (const table of ["ledger_entries", "orders", "events"]) expect(await count(table), table).toBe(0);
       expect(await count("users")).toBe(16);

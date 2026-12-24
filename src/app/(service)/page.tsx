@@ -1,16 +1,11 @@
-import { FoundationPanel } from "@/features/foundation-panel";
-import { requireAccount } from "@/server/session";
-import { PaneLink } from "@/ui/pane";
+import { ZONES } from "@/domain/catalog";
+import { DriverHome } from "@/features/driver-home";
+import { ShipperHome } from "@/features/shipper-home";
+import { pageContext } from "@/server/page";
 
-export default async function ServiceHome() {
-  const account = await requireAccount("service");
-  return (
-    <main className="mx-auto max-w-md space-y-6 p-4">
-      <h1 className="text-xl font-bold">건설폐기물 스마트 배차 데모</h1>
-      <FoundationPanel scope="service" name={account.name} />
-      <PaneLink className="inline-block py-2 underline" href="/login">
-        계정 선택
-      </PaneLink>
-    </main>
-  );
+export default async function ServiceHome({ searchParams }: { searchParams: Promise<{ zone?: string | string[] }> }) {
+  const { account, actor, db } = await pageContext("service");
+  if (account.role === "shipper") return <ShipperHome db={db} actor={actor} />;
+  const { zone } = await searchParams;
+  return <DriverHome db={db} account={account} zone={ZONES.find((z) => String(z) === zone) ?? null} />;
 }

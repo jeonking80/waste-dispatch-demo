@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { coalesce } from "@/ui/coalesce";
+import { coalesce } from "@/lib/coalesce";
 
 test("겹쳐 부르면 동시에 실행하지 않고 끝난 뒤 한 번만 더 실행한다", async () => {
   const finish: (() => void)[] = [];

@@ -44,8 +44,8 @@ export async function perform<T extends Json | void>(db: Db, { userId, key, requ
     return result;
   });
   return work.catch((error) => {
-    // 서로 다른 주문은 따로 잠그므로 같은 시간대의 배차가 겹치는 것은 DB가 막는다.
-    if (error?.code === "23P01") throw new CommandError("BLOCKED", "같은 시간대에 이미 확정된 배차가 있습니다.");
+    // 같은 시간대의 배차가 겹치는 것은 DB가 막는다.
+    if (error?.code === "23P01" && error.constraint === "dispatches_no_overlap") throw new CommandError("BLOCKED", "같은 시간대에 이미 확정된 배차가 있습니다.");
     throw error;
   });
 }

@@ -1,6 +1,6 @@
 import type { Actor } from "@/domain/actor";
 import type { CloseReason, Entity, Status } from "@/domain/status";
-import { reasonRefusal, refusal, ruleOf, type Action, type Facts } from "@/domain/transitions";
+import { ACTIONS, reasonRefusal, refusal, ruleOf, type Action, type Facts } from "@/domain/transitions";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
 import { CommandError } from "./error";
@@ -34,11 +34,18 @@ export interface Current {
  * 잠그는 순서가 하나뿐이라 서로 기다리다 멈추지 않고, 잠근 뒤 읽으므로 늘 최신 상태로 판단한다.
  */
 export async function lockAndLoad(tx: Queryable, entity: Entity, id: number): Promise<Current> {
+  const orderId = await orderOf(tx, entity, id);
+  await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
+  return load(tx, entity, id, orderId);
+}
+
+async function orderOf(tx: Queryable, entity: Entity, id: number): Promise<number> {
   const [owner] = await tx.query<{ order_id: number }>(ORDER_ID[entity], [id]);
   if (!owner) throw new CommandError("NOT_FOUND", "찾을 수 없습니다.");
-  const orderId = owner.order_id;
-  await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
+  return owner.order_id;
+}
 
+async function load(tx: Queryable, entity: Entity, id: number, orderId: number): Promise<Current> {
   const [order] = await tx.query<{
     status: Status<"order">;
     shipper_org_id: string;
@@ -75,6 +82,30 @@ export async function lockAndLoad(tx: Queryable, entity: Entity, id: number): Pr
   const [row] = await tx.query<{ status: Status; driver_id: string }>(`SELECT status, driver_id FROM ${TABLES[entity]} WHERE id = $1`, [id]);
   facts.driverId = row!.driver_id;
   return { orderId, status: row!.status, facts };
+}
+
+/** 지금 이 사람에게 보여 줄 버튼. 잠그지 않고 읽으므로 최종 판단은 실행할 때 다시 한다. */
+export async function allowedActions(db: Queryable, actor: Actor, entity: Entity, id: number): Promise<Action[]> {
+  const { status, facts } = await load(db, entity, id, await orderOf(db, entity, id));
+  return ACTIONS.filter((action) => ruleOf(action).entity === entity && !refusal(action, actor, status, facts));
+}
+
+interface Creation {
+  action: Action;
+  actor: Actor;
+  facts: Omit<Facts, "now">;
+  /** 허용된 뒤에 부른다. 새로 만든 건과 그 주문의 번호를 돌려준다. */
+  insert: (status: Status) => Promise<{ id: number; orderId: number }>;
+}
+
+/** 새로 만드는 행동(from이 없음)도 전이표로 판단하고 기록한다. */
+export async function create({ emit }: Context, { action, actor, facts, insert }: Creation): Promise<number> {
+  const { entity, to } = ruleOf(action);
+  const refused = refusal(action, actor, null, { ...facts, now: now() });
+  if (refused) throw new CommandError(refused.code, refused.message);
+  const { id, orderId } = await insert(to[0]!);
+  await emit({ entity, entityId: id, orderId, action, actor, to: to[0]! });
+  return id;
 }
 
 interface Command {

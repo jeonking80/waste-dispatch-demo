@@ -1,8 +1,11 @@
-import type { Scope } from "@/domain/accounts";
+import { actorOf, type Scope } from "@/domain/accounts";
+import type { Action } from "@/domain/transitions";
+import { COMMANDS } from "./commands/catalog";
 import { isDemoMode } from "./config";
 import { getDb } from "./db";
 import { eventStream } from "./events/stream";
 import { CommandError } from "./commands/error";
+import { perform } from "./commands/perform";
 import { currentAccount } from "./session";
 
 export const unauthorized = () => Response.json({ error: "로그인이 필요합니다." }, { status: 401 });
@@ -34,5 +37,29 @@ export const meHandler = (scope: Scope) => async () => {
   return account ? Response.json({ account }, { headers: { "Cache-Control": "no-store" } }) : unauthorized();
 };
 
-export const eventsHandler = (scope: Scope) => async (request: Request) =>
-  (await currentAccount(scope)) ? eventStream(request, await getDb()) : unauthorized();
+export const eventsHandler = (scope: Scope) => async (request: Request) => {
+  const account = await currentAccount(scope);
+  return account ? eventStream(request, await getDb(), actorOf(account)) : unauthorized();
+};
+
+/** 업무 명령 1건. 화면은 요청마다 만든 번호를 Idempotency-Key로 보낸다. */
+export const commandHandler = (scope: Scope) => async (request: Request, { params }: { params: Promise<{ action: string }> }) => {
+  const account = await currentAccount(scope);
+  if (!account) return unauthorized();
+  const { action } = await params;
+  const command = Object.hasOwn(COMMANDS[scope], action) ? COMMANDS[scope][action as Action] : undefined;
+  if (!command) return notFound();
+
+  const body: unknown = await request.json().catch(() => null);
+  try {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new CommandError("INVALID", "요청 형식이 올바르지 않습니다.");
+    const key = request.headers.get("idempotency-key") ?? "";
+    if (key.length > 100) throw new CommandError("INVALID", "요청 번호가 너무 깁니다.");
+    const result = await perform(await getDb(), { userId: account.id, key, request: `${action} ${JSON.stringify(body)}` }, (context) =>
+      command(context, actorOf(account), body as Record<string, unknown>),
+    );
+    return Response.json({ result });
+  } catch (error) {
+    return errorResponse(error);
+  }
+};

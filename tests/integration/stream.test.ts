@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { SYSTEM } from "@/domain/actor";
+import { SYSTEM, type Actor } from "@/domain/actor";
+import { seedIfEmpty } from "@/server/db/reset";
+import { addDispatch, addOffer, addOrder, addSettlement, SLOT_08 } from "../support/fixtures";
 import { migrate } from "@/server/db/migrate";
 import { openPglite } from "@/server/db/pglite";
 import type { Db } from "@/server/db/types";
@@ -13,13 +15,17 @@ beforeAll(async () => {
 });
 afterAll(() => db.close());
 
+const ADMIN: Actor = { role: "admin", id: "admin-01", orgId: null, approved: true };
+const driver = (no: string): Actor => ({ role: "driver", id: `driver-${no}`, orgId: null, approved: true });
+const shipper = (x: string): Actor => ({ role: "shipper", id: `shipper-${x}`, orgId: `shipper-${x}`, approved: true });
+
 const change = (topic: string) => mutate(db, (_tx, emit) => emit({ entity: "test", entityId: topic, action: "test", actor: SYSTEM }));
 
-function connect(init: { after?: string; lastEventId?: string } = {}) {
+function connect(init: { after?: string; lastEventId?: string } = {}, actor = ADMIN) {
   const abort = new AbortController();
   const url = "http://localhost/api/service/events" + (init.after ? `?after=${init.after}` : "");
   const headers = init.lastEventId ? { "Last-Event-ID": init.lastEventId } : undefined;
-  const reader = eventStream(new Request(url, { headers, signal: abort.signal }), db).body!.getReader();
+  const reader = eventStream(new Request(url, { headers, signal: abort.signal }), db, actor).body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   /** 다음 알림 1건. 기다려도 오지 않으면 실패한다. */
@@ -128,4 +134,56 @@ test("연결이 끝나면 수신 등록을 해제한다", async () => {
   aborted.abort.abort();
   await cancelled.reader.cancel();
   expect(listenerCount()).toBe(before);
+});
+
+test("볼 수 있는 변경만 보낸다. 다시 연결해 놓친 변경을 받을 때도 같다", async () => {
+  await seedIfEmpty(db);
+  const order = await addOrder(db, { required_count: 2, remaining_count: 1 });
+  const offer1 = await addOffer(db, order, "driver-01");
+  const offer2 = await addOffer(db, order, "driver-02");
+  const dispatch = await addDispatch(db, "03", SLOT_08, "SETTLED", order);
+  const settlement = await addSettlement(db, dispatch, { payee_user_id: null, payee_org_id: "carrier-1" });
+  const other = await addOrder(db, { shipper_org_id: "shipper-b", loading_site_id: "loading-03" });
+
+  const viewers: [Actor, string[]][] = [
+    [ADMIN, [`order:${order}`, `offer:${offer1}`, `offer:${offer2}`, `dispatch:${dispatch}`, `settlement:${settlement}`, `order:${other}`, "member:driver-12", "end"]],
+    [shipper("a"), [`order:${order}`, `offer:${offer1}`, `offer:${offer2}`, `dispatch:${dispatch}`, `settlement:${settlement}`]],
+    [shipper("b"), [`order:${other}`]],
+    [shipper("c"), []],
+    [driver("01"), [`order:${order}`, `offer:${offer1}`]],
+    [driver("02"), [`order:${order}`, `offer:${offer2}`]],
+    // 소속 업체가 받는 정산은 기사에게 알리지 않는다.
+    [driver("03"), [`order:${order}`, `dispatch:${dispatch}`]],
+    [driver("04"), []],
+  ];
+  const live = viewers.map(([actor]) => connect({}, actor));
+  const cursors = await Promise.all(live.map(async (s) => (await s.next()).cursor));
+
+  const note = (entity: string, entityId: string | number, orderId?: number) =>
+    mutate(db, (_tx, emit) => emit({ entity, entityId, orderId, action: "test", actor: SYSTEM }));
+  await note("order", order, order);
+  await note("offer", offer1, order);
+  await note("offer", offer2, order);
+  await note("dispatch", dispatch, order);
+  await note("settlement", settlement, order);
+  await note("order", other, other);
+  await note("member", "driver-12"); // 주문에 딸리지 않은 변경은 관리자에게만 보낸다.
+  await change("end");
+
+  const missed = viewers.map(([actor], i) => connect({ after: cursors[i] }, actor));
+  await Promise.all(missed.map(async (s) => expect((await s.next()).event).toBe("ready")));
+  for (const streams of [live, missed]) {
+    for (const [i, [actor, topics]] of viewers.entries()) {
+      const got: (string | undefined)[] = [];
+      while (got.length < topics.length) got.push((await streams[i]!.next()).topic);
+      expect(got, actor.id!).toEqual(topics);
+    }
+  }
+  // 다음에 온 것이 초기화 알림이면 그 사이에 더 보낸 것이 없다.
+  await rebuild();
+  broadcastReset();
+  for (const s of [...live, ...missed]) {
+    expect((await s.next()).event).toBe("reset");
+    s.abort.abort();
+  }
 });
