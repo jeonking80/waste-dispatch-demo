@@ -7,6 +7,9 @@ import { usePaneUrl } from "./pane";
 
 const RETRY_MS = 3000;
 
+/** 시연 보드의 칸이 변경을 받았을 때 보드에 보내는 신호 */
+export const CHANGED_MESSAGE = "wdd:changed";
+
 /**
  * 서버의 변경 알림을 받아 refresh를 부른다. 화면은 이때 최신 내용을 다시 조회한다.
  *
@@ -32,6 +35,7 @@ export function useChanges(scope: Scope, refresh: () => unknown): void {
 
     const receive = (event: MessageEvent) => {
       cursor = event.lastEventId;
+      if (event.type !== "ready" && window.parent !== window) window.parent.postMessage(CHANGED_MESSAGE, window.location.origin);
       void run();
     };
     const disconnect = () => {

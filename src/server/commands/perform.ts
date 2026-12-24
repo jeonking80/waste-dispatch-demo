@@ -1,5 +1,6 @@
 import { now } from "../clock";
 import type { Db, Queryable } from "../db/types";
+import { traceHeadline, traceRollback } from "../demo/trace";
 import { mutate, type Emit } from "../events/bus";
 import { CommandError } from "./error";
 
@@ -25,6 +26,7 @@ interface Request {
  */
 export async function perform<T extends Json | void>(db: Db, { userId, key, request }: Request, fn: (context: Context) => Promise<T>): Promise<T> {
   if (!key.trim()) throw new CommandError("INVALID", "요청 번호가 없습니다.");
+  const started = performance.now();
   const work = mutate(db, async (tx, emit) => {
     // 같은 번호의 요청이 처리 중이면 그 요청이 끝날 때까지 여기서 기다린다.
     const [mine] = await tx.query(
@@ -37,6 +39,7 @@ export async function perform<T extends Json | void>(db: Db, { userId, key, requ
         [userId, key],
       );
       if (done!.request !== request) throw new CommandError("INVALID", "이미 다른 요청에 쓴 번호입니다.");
+      traceHeadline("같은 요청 번호 → 저장된 응답 재사용, 중복 실행 없음");
       return done!.response.result;
     }
     const result = await fn({ tx, emit });
@@ -45,7 +48,9 @@ export async function perform<T extends Json | void>(db: Db, { userId, key, requ
   });
   return work.catch((error) => {
     // 같은 시간대의 배차가 겹치는 것은 DB가 막는다.
-    if (error?.code === "23P01" && error.constraint === "dispatches_no_overlap") throw new CommandError("BLOCKED", "같은 시간대에 이미 확정된 배차가 있습니다.");
-    throw error;
+    const overlap = error?.code === "23P01" && error.constraint === "dispatches_no_overlap";
+    const refused = overlap ? new CommandError("BLOCKED", "같은 시간대에 이미 확정된 배차가 있습니다.") : error;
+    traceRollback(started, refused, overlap ? "DB 겹침 제약 dispatches_no_overlap" : undefined);
+    throw refused;
   });
 }

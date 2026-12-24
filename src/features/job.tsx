@@ -10,6 +10,17 @@ type When = Pick<Job, "startsAt" | "slot">;
 
 export const jobTitle = (job: When) => formatSlot(job.startsAt, job.slot, now());
 
+/** 줄이 바뀌어도 시간대는 나뉘지 않는다. */
+export function JobTime({ job }: { job: When }) {
+  const { label } = SLOTS[job.slot];
+  return (
+    <>
+      {jobTitle(job).slice(0, -label.length)}
+      <span className="whitespace-nowrap">{label}</span>
+    </>
+  );
+}
+
 const DAY = new Intl.DateTimeFormat("ko-KR", { day: "numeric", weekday: "long", timeZone: "Asia/Seoul" });
 
 /** 예: 24 목요일 */

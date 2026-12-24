@@ -4,7 +4,7 @@ import { NextIcon } from "@/ui/icons";
 import { PaneLink } from "@/ui/pane";
 import { Empty, Flag, StatusBadge } from "@/ui/parts";
 import { LINK } from "@/ui/styles";
-import { JobChips, Route, jobTitle } from "./job";
+import { JobChips, JobTime, Route } from "./job";
 import { Seats } from "./order-card";
 
 const COLUMNS = "@5xl:grid @5xl:grid-cols-[8.5rem_1fr_8.5rem_7.5rem_6.5rem_8.5rem] @5xl:items-center @5xl:gap-x-4 @5xl:px-5";
@@ -43,7 +43,7 @@ export function OrderTable({ orders, empty }: { orders: OrderSummary[]; empty: s
                 </p>
                 <JobChips job={o} />
               </div>
-              <p className="font-medium tabular-nums">{jobTitle(o)}</p>
+              <p className="font-medium tabular-nums"><JobTime job={o} /></p>
               <Seats order={o} />
               <p className="text-lg font-extrabold tabular-nums @5xl:text-right @5xl:text-base">
                 <span className="sr-only">운송료 </span>

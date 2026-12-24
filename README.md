@@ -57,4 +57,5 @@ TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify
 - `docs/07_m5_results.md`: M5 결과와 금액 대조
 - `docs/08_m6_results.md`: M6 결과와 완료 기준 확인
 - `docs/09_m7_1_results.md`: M7-1 화면 고도화 결과
+- `docs/10_m7_2_results.md`: M7-2 기술 동작 트레이스와 촬영 스튜디오 결과
 - `docs/work-orders/01_local_setup.md`: 사용자 컴퓨터에 설치하는 에이전트용 작업지시서

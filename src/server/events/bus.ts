@@ -1,6 +1,7 @@
 import type { Actor } from "@/domain/actor";
 import { now } from "../clock";
 import type { Db, Queryable } from "../db/types";
+import { record, traceCommit, withSystemTrace } from "../demo/trace";
 
 /** 새 변경이 저장됐다는 신호. 무엇이 바뀌었는지는 받는 쪽이 자기 권한으로 DB에서 읽는다. */
 type Listener = () => void;
@@ -18,7 +19,8 @@ export function listenerCount(): number {
 }
 
 /** 한 화면의 문제가 다른 화면이나 이미 저장된 변경에 영향을 주지 않게 한다. */
-function broadcast(): void {
+function broadcast(what = "ID만 전송"): void {
+  record({ kind: "sse", sse: { clients: listeners.size }, summary: `연결된 화면 ${listeners.size}개 · ${what}${listeners.size ? " → 각 화면 권한별 재조회" : ""}` });
   for (const listener of [...listeners]) {
     try {
       listener();
@@ -29,7 +31,7 @@ function broadcast(): void {
 }
 
 /** 데이터를 초기화한 뒤 부른다. 열려 있는 화면이 모두 다시 불러온다. */
-export const broadcastReset = broadcast;
+export const broadcastReset = (): void => broadcast("데이터 초기화 알림");
 
 /** 기록 1건. 화면에는 "대상:번호"만 보낸다. */
 export interface NewEvent {
@@ -60,15 +62,19 @@ export const emitter =
  * 상태 변경과 변경 기록을 한 트랜잭션으로 저장하고, 저장이 끝난 뒤에만 화면에 알린다.
  * 실패하면 둘 다 되돌리고 알림도 보내지 않는다.
  */
-export async function mutate<T>(db: Db, fn: (tx: Queryable, emit: Emit) => Promise<T>): Promise<T> {
-  let changed = false;
-  const result = await db.tx((tx) => {
-    const emit = emitter(tx);
-    return fn(tx, async (event) => {
-      await emit(event);
-      changed = true;
+export function mutate<T>(db: Db, fn: (tx: Queryable, emit: Emit) => Promise<T>): Promise<T> {
+  return withSystemTrace(async () => {
+    const started = performance.now();
+    let changed = false;
+    const result = await db.tx((tx) => {
+      const emit = emitter(tx);
+      return fn(tx, async (event) => {
+        await emit(event);
+        changed = true;
+      });
     });
+    traceCommit(started, changed);
+    if (changed) broadcast();
+    return result;
   });
-  if (changed) broadcast();
-  return result;
 }

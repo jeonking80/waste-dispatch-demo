@@ -5,6 +5,7 @@ import type { Status } from "@/domain/status";
 import { vacancyProblem } from "@/domain/transitions";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
+import { traceHeadline, traceLock, traceNote } from "../demo/trace";
 import { findCandidates, listNominees } from "../matching";
 import { addNotice } from "../notify";
 import { CommandError } from "./error";
@@ -24,6 +25,7 @@ async function sendOffer(tx: Queryable, orderId: number, driverId: string): Prom
 export async function sendOffers({ tx }: Context, orderId: number): Promise<number> {
   const drivers = await findCandidates(tx, orderId);
   for (const driver of drivers) await sendOffer(tx, orderId, driver);
+  traceNote(`기사 ${drivers.length}명에게 제안`);
   return drivers.length;
 }
 
@@ -60,6 +62,7 @@ export async function acceptOffer(context: Context, actor: Actor, offerId: numbe
   );
   // 주문이 달라도 같은 차량의 확정은 차례로 처리한다. 겹침 제약만으로는 동시에 저장할 때 서로 기다리다 교착이 날 수 있다.
   await tx.query("SELECT 1 FROM vehicles WHERE driver_id = $1 FOR UPDATE", [actor.id]);
+  traceLock("vehicles FOR UPDATE");
   const initial: Status<"dispatch"> = "CONFIRMED";
   // 취소된 배차가 있으면 먼저 만들어진 것부터 하나씩 대신한다.
   const [dispatch] = await tx.query<{ id: number }>(
@@ -70,6 +73,7 @@ export async function acceptOffer(context: Context, actor: Actor, offerId: numbe
      FROM orders o, users u JOIN vehicles v ON v.driver_id = u.id WHERE o.id = $1 AND u.id = $3 RETURNING id`,
     [orderId, offerId, actor.id, initial, now()],
   );
+  traceHeadline(`남은 대수 ${order!.remaining_count + 1}→${order!.remaining_count} · 배차 확정`);
   if (order!.remaining_count === 0) {
     await transition(context, { action: "order.fill", actor: SYSTEM, id: orderId });
     await closeOffers(context, orderId);

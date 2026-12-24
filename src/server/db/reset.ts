@@ -1,5 +1,6 @@
 import { seedBase } from "../../../db/seed/base";
 import { now } from "../clock";
+import { clearTrace } from "../demo/trace";
 import { broadcastReset } from "../events/bus";
 import { migrate } from "./migrate";
 import type { Db, Queryable } from "./types";
@@ -32,5 +33,6 @@ export async function resetDb(db: Db, fill?: Fill): Promise<void> {
       await tx.query("INSERT INTO sessions SELECT $1, $2, id, $4 FROM users WHERE id = $3", [s.token_hash, s.scope, s.user_id, s.expires_at]);
     }
   });
+  clearTrace();
   broadcastReset();
 }

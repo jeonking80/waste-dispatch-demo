@@ -44,6 +44,8 @@ export const CameraIcon = line("M5 7.5h2.5L9 5h6l1.5 2.5H19A1.5 1.5 0 0 1 20.5 9
 export const TicketIcon = line("M6.5 3.5h11v17l-2.75-1.8L12 20.5l-2.75-1.8L6.5 20.5v-17Z", "M9.5 8h5M9.5 12h5");
 export const PauseIcon = line("M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z", "M10 9v6M14 9v6");
 export const TruckIcon = line("M3 7.5 13 6v9.5H3v-8Z", "M13 9.5h4l3.5 3.5v2.5H13", "M7 18.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM17 18.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z");
+export const TerminalIcon = line("M5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 5Z", "M7.5 9.5 10 12l-2.5 2.5M12 14.5h4");
+export const RecordIcon = line("M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z", "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z");
 
 /** 스마트배차 로고: 짐칸을 든 덤프트럭 */
 export function TruckLogo({ className = "size-8" }: IconProps) {

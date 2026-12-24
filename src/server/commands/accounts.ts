@@ -2,6 +2,7 @@ import { isAllowed, type Actor, type Ownership } from "@/domain/actor";
 import { PERMISSIONS } from "@/domain/permissions";
 import { isKnownReason, reasonLabel, type ReasonKey } from "@/domain/reasons";
 import type { Queryable } from "../db/types";
+import { traceLock } from "../demo/trace";
 import { addNotice, noticeShippers } from "../notify";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
@@ -19,6 +20,7 @@ export const OF_PAYEE = "payee_user_id IS NOT DISTINCT FROM $1 AND payee_org_id 
 export async function lockPayee(tx: Queryable, { userId, orgId }: Payee): Promise<void> {
   if (userId) await tx.query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", [userId]);
   else await tx.query("SELECT 1 FROM organizations WHERE id = $1 FOR NO KEY UPDATE", [orgId]);
+  traceLock(`lockPayee(${userId ? "users" : "orgs"}) FOR NO KEY UPDATE`);
 }
 
 function allow(permission: keyof typeof PERMISSIONS, actor: Actor, target: Ownership): void {

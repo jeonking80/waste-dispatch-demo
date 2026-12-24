@@ -3,6 +3,7 @@ import type { CloseReason, Entity, Status } from "@/domain/status";
 import { ACTIONS, reasonRefusal, refusal, ruleOf, type Action, type Facts } from "@/domain/transitions";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
+import { traceLock, traceTransition } from "../demo/trace";
 import { notify } from "../notify";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
@@ -38,6 +39,7 @@ export interface Current {
 export async function lockAndLoad(tx: Queryable, entity: Entity, id: number): Promise<Current> {
   const orderId = await orderOf(tx, entity, id);
   await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR NO KEY UPDATE", [orderId]);
+  traceLock("orders FOR NO KEY UPDATE");
   return load(tx, entity, id, orderId);
 }
 
@@ -107,6 +109,7 @@ export async function create({ tx, emit }: Context, { action, actor, facts, inse
   if (refused) throw new CommandError(refused.code, refused.message);
   const { id, orderId } = await insert(to[0]!);
   await emit({ entity, entityId: id, orderId, action, actor, to: to[0]! });
+  traceTransition(action, null, to[0]!);
   await notify(tx, action, to[0]!, actor, orderId, facts);
   return id;
 }
@@ -146,6 +149,7 @@ export async function transition({ tx, emit }: Context, command: Command): Promi
     ...Object.values(columns),
   ]);
   await emit({ entity, entityId: id, orderId: current.orderId, action, actor, from: current.status, to, reason });
+  traceTransition(action, current.status, to);
   await notify(tx, action, to, actor, current.orderId, current.facts);
   return { ...current, to };
 }

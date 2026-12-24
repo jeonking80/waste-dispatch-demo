@@ -1,9 +1,11 @@
 import type { Actor } from "@/domain/actor";
 import { adjustmentProblem, paymentProblem, statusForBalance, type Balance } from "@/domain/money";
+import { won } from "@/domain/format";
 import { kstDate } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
+import { traceHeadline } from "../demo/trace";
 import { OF_PAYEE, lockPayee, noteAccountChanged } from "./accounts";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
@@ -74,6 +76,7 @@ export async function resolveDispute(context: Context, actor: Actor, id: number,
            SELECT id, 'ADJUSTMENT', $2, dispute_reason, $3, $4 FROM settlements WHERE id = $1`,
           [id, amount, actor.id, now()],
         );
+        traceHeadline(`기존 원장 불변 유지 · 조정 항목 ${won(amount!)} INSERT`);
       } else if (reason === "PAYMENT_VOIDED") {
         const [payment] = await tx.query(
           `UPDATE payments p SET voided_at = $3, void_reason = s.dispute_reason FROM settlements s

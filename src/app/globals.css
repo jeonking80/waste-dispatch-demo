@@ -36,6 +36,16 @@
   --color-alert-soft: #fef2f2;
   --color-alert-ink: #b91c1c;
 
+  /* 시연 스튜디오 */
+  --color-studio: #0f1e36;
+  --color-stage: #e8edf5;
+  --color-trace: #111827;
+  --color-trace-ok: #10b981;
+  --color-trace-db: #3b82f6;
+  --color-trace-blocked: #f59e0b;
+  --color-trace-forbidden: #ef4444;
+  --color-trace-sse: #8b5cf6;
+
   --shadow-card: 0 1px 3px rgb(15 23 42 / 0.06);
 }
 
@@ -51,5 +61,20 @@
   :focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
+  }
+}
+
+/* 새 트레이스가 들어온 줄을 잠깐 밝힌다. */
+@keyframes trace-in {
+  from {
+    background-color: rgb(59 130 246 / 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
   }
 }

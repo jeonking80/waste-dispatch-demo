@@ -10,3 +10,15 @@ export class CommandError extends Error {
     super(message);
   }
 }
+
+const STATUS: Record<CommandError["code"], number> = {
+  NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  ALREADY_HANDLED: 409,
+  BLOCKED: 409,
+  INVALID: 422,
+  INVALID_REASON: 422,
+};
+
+/** 이 오류로 끝난 요청의 응답 상태 */
+export const statusOf = (error: unknown): number => (error instanceof CommandError ? STATUS[error.code] : 500);
