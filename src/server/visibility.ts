@@ -35,11 +35,17 @@ const OWN_ENTITIES = `
   WHEN 'settlement' THEN EXISTS (SELECT 1 FROM settlements s WHERE s.id::text = e.entity_id AND s.payee_user_id = $1)`;
 const OWN_ORDER = "EXISTS (SELECT 1 FROM orders o WHERE o.id = e.order_id AND o.shipper_org_id = $1)";
 
-/** 화면에 알릴 변경. 주문에 딸리지 않은 변경은 관리자에게만 보낸다. */
+// 주문에 딸리지 않은 변경은 당사자에게만 보낸다.
+const OWN_PROFILE = `
+  WHEN 'member' THEN e.entity_id = $1
+  WHEN 'account' THEN EXISTS (SELECT 1 FROM payout_accounts a WHERE a.id::text = e.entity_id AND a.payee_user_id = $1)
+  WHEN 'vehicle' THEN EXISTS (SELECT 1 FROM vehicles v WHERE v.id = e.entity_id AND v.driver_id = $1)`;
+
+/** 화면에 알릴 변경 */
 export const visibleChanges = (actor: Actor) =>
   visible(actor, {
     shipper: OWN_ORDER,
-    driver: `CASE e.entity WHEN 'order' THEN EXISTS (SELECT 1 FROM offers f WHERE f.order_id = e.order_id AND f.driver_id = $1) ${OWN_ENTITIES} ELSE false END`,
+    driver: `CASE e.entity WHEN 'order' THEN EXISTS (SELECT 1 FROM offers f WHERE f.order_id = e.order_id AND f.driver_id = $1) ${OWN_ENTITIES} ${OWN_PROFILE} ELSE false END`,
   });
 
 /** 진행 기록: 배출자는 자기 주문 전체, 기사는 자기 제안과 배차만 */

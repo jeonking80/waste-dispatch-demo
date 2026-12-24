@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { CommandName } from "@/domain/activity";
+import { needsReason, type CommandName } from "@/domain/activity";
 import type { Role } from "@/domain/actor";
 import { reasonsFor } from "@/domain/reasons";
-import { RULES } from "@/domain/transitions";
 import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./styles";
 import { useCommand } from "./use-command";
 
 interface Props {
   role: Role;
-  action: CommandName & keyof typeof RULES;
+  action: CommandName;
   input: object;
   label: string;
   /** 누르면 무엇이 달라지는지 */
@@ -23,8 +22,7 @@ export function ConfirmCommand({ role, action, input, label, note }: Props) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const reasons = Object.entries(reasonsFor(action, role));
-  const rule = RULES[action];
-  const required = "reason" in rule && rule.reason === "required";
+  const required = needsReason(action);
 
   if (!open) {
     return (

@@ -11,13 +11,14 @@ export function History({ title = "진행 기록", entries, links = false }: { t
     <Section title={title}>
       {entries.length === 0 && <p className="text-stone-600">아직 기록이 없습니다.</p>}
       <ol className="space-y-2">
-        {entries.map(({ id, orderId, action, to, actor, reason, at }) => (
+        {entries.map(({ id, orderId, action, to, actor, target, reason, at }) => (
           <li key={id} className="grid grid-cols-[6.5rem_1fr] gap-x-3 border-b border-stone-200 pb-2">
             <time className="text-stone-600" dateTime={at.toISOString()}>
               {formatTime(at)}
             </time>
             <span>
               {describe(action, to)}
+              {target && ` · ${target}`}
               <span className="block text-sm text-stone-600">
                 {actor ?? "자동 처리"}
                 {reason && ` · ${reasonLabel(action, reason)}`}

@@ -33,10 +33,11 @@ export interface Current {
 /**
  * 주문 1건에 딸린 제안, 배차, 정산은 모두 그 주문을 잠그고 바꾼다.
  * 잠그는 순서가 하나뿐이라 서로 기다리다 멈추지 않고, 잠근 뒤 읽으므로 늘 최신 상태로 판단한다.
+ * 주문 번호는 바꾸지 않으므로 NO KEY로 잠근다. 주문을 잠그지 않는 일(계좌 변경)이 이 주문의 기록과 알림을 남길 때 기다리지 않는다.
  */
 export async function lockAndLoad(tx: Queryable, entity: Entity, id: number): Promise<Current> {
   const orderId = await orderOf(tx, entity, id);
-  await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
+  await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR NO KEY UPDATE", [orderId]);
   return load(tx, entity, id, orderId);
 }
 

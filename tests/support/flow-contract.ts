@@ -1,57 +1,18 @@
-import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import type { Scope } from "@/domain/accounts";
+import { describe, expect, test } from "vitest";
 import type { Actor } from "@/domain/actor";
-import type { CommandName } from "@/domain/activity";
-import { now, setClock } from "@/server/clock";
-import { COMMANDS } from "@/server/commands/catalog";
-import { perform } from "@/server/commands/perform";
-import { allowedActions } from "@/server/commands/transition";
-import { migrate } from "@/server/db/migrate";
-import { resetDb, seedIfEmpty } from "@/server/db/reset";
-import { expireOrders } from "@/server/sweep";
 import { addDays } from "@/domain/schedule";
+import { setClock } from "@/server/clock";
+import { allowedActions } from "@/server/commands/transition";
 import type { Db } from "@/server/db/types";
 import { listNominees } from "@/server/matching";
-import { findOrder, listDispatches, listHistory, listOffers, listOrders, listReports, listSettlements } from "@/server/queries";
-
-const shipper = (x: "a" | "b" | "c"): Actor => ({ role: "shipper", id: `shipper-${x}`, orgId: `shipper-${x}`, approved: true });
-const driver = (no: string, orgId: string | null = null, approved = true): Actor => ({ role: "driver", id: `driver-${no}`, orgId, approved });
-const ADMIN: Actor = { role: "admin", id: "admin-01", orgId: null, approved: true };
-
-const ORDER = { loadingSiteId: "loading-01", unloadingSiteId: "unloading-01", wasteType: "CONCRETE", tonnage: 15, date: "2026-12-25", slot: 1, fare: 250_000, count: 1 };
+import { findOrder, listDispatches, listHistory, listOrders, listReports, listSettlements } from "@/server/queries";
+import { expireOrders } from "@/server/sweep";
+import { ADMIN, NORMAL, ORDER, START, driver, flowSetup, shipper } from "./flow-setup";
 
 /** 주문 등록부터 수령 확인까지의 업무 흐름과 조회 권한. 두 DB에서 똑같이 실행한다. */
 export function flowContract(name: string, open: () => Promise<Db>, { rounds }: { rounds: number }) {
   describe(`업무 흐름: ${name}`, () => {
-    let db: Db;
-    beforeAll(async () => {
-      db = await open();
-      await migrate(db);
-      await seedIfEmpty(db);
-    });
-    afterAll(() => db?.close());
-    beforeEach(async () => {
-      setClock(new Date("2026-12-24T09:00:00+09:00"));
-      await resetDb(db);
-    });
-    afterEach(() => setClock(null));
-
-    /** 화면이 부르는 것과 같은 명령을 부른다. */
-    const send = (actor: Actor, action: CommandName, body: object, scope: Scope = actor.role === "admin" ? "admin" : "service") =>
-      perform(db, { userId: actor.id!, key: randomUUID(), request: action }, (c) => COMMANDS[scope][action]!(c, actor, body as Record<string, unknown>));
-    const order = async (values: Partial<typeof ORDER> = {}, by = shipper("a")) => (await send(by, "order.create", { ...ORDER, ...values })) as number;
-    const offerOf = async (who: Actor, orderId: number) => (await listOffers(db, who.id!, orderId)).at(-1);
-    const accept = async (who: Actor, orderId: number) => (await send(who, "offer.accept", { id: (await offerOf(who, orderId))!.id })) as number;
-    const offered = async (orderId: number) =>
-      (await db.query<{ driver_id: string }>("SELECT driver_id FROM offers WHERE order_id = $1 ORDER BY driver_id", [orderId])).map((r) => r.driver_id.slice(-2));
-    const statuses = async (orderId: number) =>
-      (await db.query<{ order: string; dispatch: string; settlement: string }>(
-        `SELECT o.status AS order, d.status AS dispatch, s.status AS settlement FROM orders o LEFT JOIN dispatches d ON d.order_id = o.id
-         LEFT JOIN settlements s ON s.dispatch_id = d.id WHERE o.id = $1`,
-        [orderId],
-      ))[0];
-    const NORMAL = { location: "ARRIVED", evidence: ["PHOTO", "TICKET"] };
+    const { db, send, order, offerOf, accept, offered, statuses, state, pending, running, statusOf } = flowSetup(open);
 
     test("주문 등록부터 정산 완료까지 한 바퀴를 돈다", async () => {
       const me = driver("01");
@@ -223,13 +184,8 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect(await listSettlements(db, ADMIN, settlement)).toMatchObject([{ total: 250_000, paid: 250_000, status: "AWAITING_RECEIPT" }]);
     });
 
-    const state = async (id: number) =>
-      (await db.query<{ status: string; close_reason: string | null; remaining_count: number }>("SELECT status, close_reason, remaining_count FROM orders WHERE id = $1", [id]))[0]!;
-    const pending = async (id: number) =>
-      (await db.query<{ no: string }>("SELECT right(driver_id, 2) AS no FROM offers WHERE order_id = $1 AND status = 'PENDING' ORDER BY 1", [id])).map((r) => r.no);
     const cancel = (who: Actor, id: number, reason = "VEHICLE_TROUBLE") => send(who, "dispatch.cancel", { id, reason });
     const decline = async (who: Actor, orderId: number, body = {}) => send(who, "offer.decline", { id: (await offerOf(who, orderId))!.id, ...body });
-    const START = new Date("2026-12-25T08:00:00+09:00");
 
     test("시나리오 2: 거절한 기사와 취소한 기사를 빼고 다시 제안한다", async () => {
       const id = await order();
@@ -416,13 +372,6 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect((await state(id)).status).toBe("DONE");
     });
 
-    const running = async (who: Actor, orderId: number) => {
-      const id = await accept(who, orderId);
-      await send(who, "dispatch.start", { id });
-      return id;
-    };
-    const statusOf = async (id: number) => (await db.query<{ status: string }>("SELECT status FROM dispatches WHERE id = $1", [id]))[0]!.status;
-
     test("시나리오 3: 위치 이상으로 보고하면 보완을 요청하고, 다시 보고하면 확인 완료로 이어진다", async () => {
       const me = driver("01");
       const orderId = await order();
@@ -491,16 +440,18 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       const next = await running(driver("02"), id);
       await send(driver("02"), "dispatch.report", { id: next, ...NORMAL, evidence: [] });
       await revoke(next);
-      const last = await running(driver("03"), id);
-      await send(driver("03"), "dispatch.report", { id: last, ...NORMAL, evidence: [] });
-      await send(ADMIN, "dispatch.requestRework", { id: last, reason: "PHOTO_MISSING" });
-      await send(driver("03"), "dispatch.report", { id: last, ...NORMAL });
+      const rework = await running(driver("03"), id);
+      await send(driver("03"), "dispatch.report", { id: rework, ...NORMAL, evidence: [] });
+      await send(ADMIN, "dispatch.requestRework", { id: rework, reason: "PHOTO_MISSING" });
+      await revoke(rework);
+      const last = await running(driver("04"), id);
+      await send(driver("04"), "dispatch.report", { id: last, ...NORMAL });
       await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
       await send(shipper("a"), "dispatch.confirm", { id: last });
       await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
       await send(ADMIN, "dispatch.settle", { id: last });
       expect(await db.query("SELECT dispatch_id FROM settlements")).toEqual([{ dispatch_id: last }]);
-      expect((await db.query<{ replaces_id: number }>("SELECT replaces_id FROM dispatches ORDER BY id")).map((d) => d.replaces_id)).toEqual([null, revoked, next]);
+      expect((await db.query<{ replaces_id: number }>("SELECT replaces_id FROM dispatches ORDER BY id")).map((d) => d.replaces_id)).toEqual([null, revoked, next, rework]);
     });
 
     test("시작 시각 뒤에 회수하면 다시 모집하지 않고, 남은 배차가 없을 때만 주문을 종료한다", async () => {
@@ -514,88 +465,6 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       await send(ADMIN, "dispatch.revoke", { id: two, reason: "ACCIDENT" });
       expect((await state(id)).status).toBe("DONE");
       expect(await db.query("SELECT 1 FROM settlements")).toEqual([]);
-    });
-
-    test("모든 업무가 동시에 섞여도 자리 수, 상태, 정산이 어긋나지 않는다", { timeout: 90_000 }, async () => {
-      let seed = 7;
-      const pick = <T>(items: readonly T[]): T => items[(seed = (seed * 48271) % 2147483647) % items.length]!;
-      const expected = ["ALREADY_HANDLED", "BLOCKED", "FORBIDDEN"];
-      const done = new Set<string>();
-      const as = (id: string) => driver(id.slice(-2));
-      /** 배차 상태마다 할 수 있는 일. 앞으로 나아가는 일을 더 자주 고른다. */
-      type Step = [CommandName, Actor | "driver", object?];
-      const STEPS: Record<string, Step[]> = {
-        CONFIRMED: [["dispatch.start", "driver"], ["dispatch.start", "driver"], ["dispatch.cancel", "driver", { reason: "HEALTH" }], ["dispatch.cancel", ADMIN, { reason: "ADMIN_DECISION" }]],
-        IN_PROGRESS: [["dispatch.report", "driver", NORMAL], ["dispatch.report", "driver", { ...NORMAL, location: "AWAY" }], ["dispatch.revoke", ADMIN, { reason: "ACCIDENT" }]],
-        REPORTED: [["dispatch.confirm", shipper("a")], ["dispatch.confirmFor", ADMIN, { reason: "NO_RESPONSE" }], ["dispatch.flag", shipper("a"), { reason: "WRONG_QUANTITY" }]],
-        NEEDS_REVIEW: [["dispatch.approve", ADMIN, { reason: "LOCATION_ERROR" }], ["dispatch.requestRework", ADMIN, { reason: "PHOTO_MISSING" }], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
-        REWORK: [["dispatch.report", "driver", NORMAL], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
-        VERIFIED: [["dispatch.settle", ADMIN]],
-      };
-      for (let round = 0; round < 12; round++) {
-        setClock(new Date("2026-12-24T09:00:00+09:00"));
-        await resetDb(db);
-        for (let i = 0; i < 4; i++) await order({ count: pick([1, 2, 3]), slot: pick([1, 1, 2]) });
-        for (let step = 0; step < 10; step++) {
-          if (step === 8) setClock(START);
-          const orders = (await db.query<{ id: number }>("SELECT id FROM orders ORDER BY id")).map((o) => o.id);
-          const offers = await db.query<{ id: number; driver_id: string }>("SELECT id, driver_id FROM offers WHERE status = 'PENDING' ORDER BY id");
-          const dispatches = await db.query<{ id: number; driver_id: string; status: string }>("SELECT id, driver_id, status FROM dispatches WHERE status NOT IN ('CANCELLED', 'SETTLED') ORDER BY id");
-          const run = async (who: Actor, action: CommandName, body: object) => (await send(who, action, body), done.add(action));
-          const onDispatch = () => {
-            const { id, driver_id, status } = pick(dispatches);
-            const [action, who, body] = pick(STEPS[status]!);
-            return run(who === "driver" ? as(driver_id) : who, action, { id, ...body });
-          };
-          const onOffer = (action: CommandName) => {
-            const { id, driver_id } = pick(offers);
-            return run(as(driver_id), action, { id });
-          };
-          const anyDriver = () => `driver-${pick(["01", "02", "03", "04", "05"])}`;
-          const actions: (() => Promise<unknown>)[] = Array.from({ length: 12 }, () =>
-            pick([
-              ...(offers.length ? [...Array(5).fill(() => onOffer("offer.accept")), () => onOffer("offer.decline")] : []),
-              ...(dispatches.length ? Array(8).fill(onDispatch) : []),
-              () => run(ADMIN, "order.reassign", { id: pick(orders), driverId: anyDriver() }),
-              () => run(as(anyDriver()), pick(["vehicle.startBreak", "vehicle.endBreak"] as const), {}),
-              ...(step < 8 ? [() => run(shipper("a"), "order.create", { ...ORDER, count: pick([1, 2]), slot: pick([1, 2]) })] : []),
-              ...(step > 5 ? [() => run(shipper("a"), "order.close", { id: pick(orders) }), () => run(ADMIN, "order.cancel", { id: pick(orders), reason: "WRONG_ENTRY" })] : []),
-              () => expireOrders(db),
-            ]),
-          );
-          for (const result of await Promise.allSettled(actions.map((act) => act()))) if (result.status === "rejected") expect(expected, String(result.reason)).toContain(result.reason.code);
-
-          const rows = await db.query<{ status: string; close_reason: string | null; upcoming: boolean; remaining: number; seats: number; live: number; unfinished: number; pending: number }>(
-            `SELECT o.status, o.close_reason, o.starts_at > $1 AS upcoming, o.remaining_count AS remaining, o.required_count - o.remaining_count AS seats,
-                    (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status <> 'CANCELLED')::int AS live,
-                    (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status NOT IN ('CANCELLED', 'SETTLED'))::int AS unfinished,
-                    (SELECT count(*) FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')::int AS pending
-             FROM orders o`,
-            [now()],
-          );
-          for (const row of rows) {
-            const at = `${round}판 ${step}단계 ${JSON.stringify(row)}`;
-            if (row.status !== "CANCELLED") expect(row.seats, at).toBe(row.live); // 자리 수 = 살아 있는 배차 수
-            if (row.status === "OPEN") expect(row.remaining, at).toBeGreaterThan(0); // 빈자리가 없으면 모집하지 않는다
-            else expect(row.pending, at).toBe(0); // 마감된 주문에 남은 제안이 없다
-            if (row.status === "CLOSED" && row.close_reason === "FULL" && row.upcoming) expect(row.remaining, at).toBe(0); // 시작 전에 생긴 빈자리는 다시 모집한다
-            if (["DONE", "CANCELLED"].includes(row.status)) expect(row.unfinished, at).toBe(0);
-            if (row.status === "CLOSED") expect(row.unfinished, at).toBeGreaterThan(0); // 끝난 주문이 마감 상태로 남지 않는다
-          }
-          // 대신한 배차는 같은 주문의 취소된 배차이고, 한 번씩만 대신한다.
-          expect(
-            await db.query(
-              `SELECT d.id FROM dispatches d LEFT JOIN dispatches r ON r.id = d.replaces_id AND r.order_id = d.order_id AND r.status = 'CANCELLED'
-               WHERE d.replaces_id IS NOT NULL AND r.id IS NULL
-               UNION ALL SELECT replaces_id FROM dispatches WHERE replaces_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1`,
-            ),
-          ).toEqual([]);
-          // 정산 확정된 배차마다 정산이 1건 있고, 나머지에는 없다.
-          expect(await db.query("SELECT d.id FROM dispatches d LEFT JOIN settlements s ON s.dispatch_id = d.id GROUP BY d.id HAVING count(s.id) <> (d.status = 'SETTLED')::int")).toEqual([]);
-        }
-      }
-      const everything = [...Object.values(STEPS).flat().map(([action]) => action), "offer.accept", "offer.decline", "order.cancel", "order.close", "order.create", "order.reassign", "vehicle.startBreak", "vehicle.endBreak"];
-      expect([...done].sort()).toEqual([...new Set(everything)].sort());
     });
   });
 }

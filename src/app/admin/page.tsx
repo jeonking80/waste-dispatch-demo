@@ -1,10 +1,12 @@
+import { won } from "@/domain/format";
 import { STATUS_LABELS, statusesOf } from "@/domain/status";
 import { History } from "@/features/history";
 import { jobTitle } from "@/features/job";
 import { causeOf } from "@/features/reports";
 import { OrderCard } from "@/features/order-card";
+import { disputeOf } from "@/features/settlement-card";
 import { pageContext } from "@/server/page";
-import { listActivity, listDispatches, listOrders } from "@/server/queries";
+import { listAccountReviews, listActivity, listApplicants, listDispatches, listOrders, listSettlements } from "@/server/queries";
 import { PaneLink } from "@/ui/pane";
 import { CardList, Page, Section } from "@/ui/parts";
 import { LINK } from "@/ui/styles";
@@ -18,21 +20,23 @@ export default async function AdminHome() {
   const delayed = orders.filter((o) => o.delayed);
   const review = dispatches.filter((d) => d.status === "NEEDS_REVIEW");
   const ready = dispatches.filter((d) => d.status === "VERIFIED").length;
+  const settlements = await listSettlements(db, actor);
+  const overdue = settlements.filter((s) => s.overdue);
+  const disputed = settlements.filter((s) => s.disputedBy);
+  const applicants = await listApplicants(db);
+  const accounts = await listAccountReviews(db);
+  const toSettlements = (
+    <PaneLink className={LINK} href="/admin/settlements">
+      정산 화면으로
+    </PaneLink>
+  );
   return (
     <Page title="관제">
       <Counts title="주문" entity="order" rows={orders} />
       <Counts title="배차" entity="dispatch" rows={dispatches} />
 
       <Section title="확인 필요" count={review.length}>
-        {review.length > 0 && (
-          <ul className="space-y-1">
-            {review.map((d) => (
-              <li key={d.id}>
-                {d.driver} · {jobTitle(d)} · {causeOf(d) ?? "위치 또는 증빙 이상"}
-              </li>
-            ))}
-          </ul>
-        )}
+        <Lines items={review.map((d) => [d.id, `${d.driver} · ${jobTitle(d)} · ${causeOf(d) ?? "위치 또는 증빙 이상"}`])} />
         <PaneLink className={LINK} href="/admin/reviews">
           검수 화면으로
         </PaneLink>
@@ -45,12 +49,35 @@ export default async function AdminHome() {
         </CardList>
       </Section>
       <Section title="확정할 정산" count={ready}>
-        <PaneLink className={LINK} href="/admin/settlements">
-          정산 화면으로
+        {toSettlements}
+      </Section>
+      <Section title="이의" count={disputed.length}>
+        <Lines items={disputed.map((s) => [s.id, `정산 ${s.id}번 · ${disputeOf(s)}`])} />
+        {disputed.length > 0 && toSettlements}
+      </Section>
+      <Section title="연체" count={overdue.length}>
+        <Lines items={overdue.map((s) => [s.id, `정산 ${s.id}번 · ${s.payer} · 지급 예정일 ${s.dueOn} · 남은 금액 ${won(s.total - s.paid)}`])} />
+        {overdue.length > 0 && toSettlements}
+      </Section>
+      <Section title="심사 대기" count={applicants.length + accounts.length}>
+        <Lines items={[...applicants.map((a) => [a.driverId, `회원 · ${a.driver}`] as const), ...accounts.map((a) => [a.reviewId!, `계좌 변경 · ${a.payee}`] as const)]} />
+        <PaneLink className={LINK} href="/admin/members">
+          회원 화면으로
         </PaneLink>
       </Section>
       <History title="실시간 활동" entries={await listActivity(db, actor, ACTIVITY_LIMIT)} links />
     </Page>
+  );
+}
+
+function Lines({ items }: { items: (readonly [key: string | number, text: string])[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="space-y-1">
+      {items.map(([key, text]) => (
+        <li key={key}>{text}</li>
+      ))}
+    </ul>
   );
 }
 

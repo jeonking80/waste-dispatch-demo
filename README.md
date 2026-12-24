@@ -48,3 +48,4 @@ TEST_DATABASE_URL=postgres://postgres:wdd@localhost:5432/postgres npm run verify
 - `docs/04_m2_results.md`: M2 결과와 중간 점검에서 볼 것
 - `docs/05_m3_results.md`: M3 결과와 설계안에 없어서 정한 것
 - `docs/06_m4_results.md`: M4 결과
+- `docs/07_m5_results.md`: M5 결과와 금액 대조

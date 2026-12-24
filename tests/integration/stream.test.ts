@@ -158,8 +158,11 @@ test("볼 수 있는 변경만 보낸다. 다시 연결해 놓친 변경을 받�
   const settlement = await addSettlement(db, dispatch, { payee_user_id: null, payee_org_id: "carrier-1" });
   const other = await addOrder(db, { shipper_org_id: "shipper-b", loading_site_id: "loading-03" });
 
+  const [account] = await db.query<{ id: number }>("SELECT id FROM payout_accounts WHERE payee_user_id = 'driver-12'");
+  const [orgAccount] = await db.query<{ id: number }>("SELECT id FROM payout_accounts WHERE payee_org_id = 'carrier-1'");
+
   const viewers: [Actor, string[]][] = [
-    [ADMIN, [`order:${order}`, `offer:${offer1}`, `offer:${offer2}`, `dispatch:${dispatch}`, `settlement:${settlement}`, `order:${other}`, "member:driver-12", "end"]],
+    [ADMIN, [`order:${order}`, `offer:${offer1}`, `offer:${offer2}`, `dispatch:${dispatch}`, `settlement:${settlement}`, `order:${other}`, "member:driver-12", `account:${account!.id}`, `account:${orgAccount!.id}`, "vehicle:DEMO-12", "end"]],
     [shipper("a"), [`order:${order}`, `offer:${offer1}`, `offer:${offer2}`, `dispatch:${dispatch}`, `settlement:${settlement}`]],
     [shipper("b"), [`order:${other}`]],
     [shipper("c"), []],
@@ -168,6 +171,8 @@ test("볼 수 있는 변경만 보낸다. 다시 연결해 놓친 변경을 받�
     // 소속 업체가 받는 정산은 기사에게 알리지 않는다.
     [driver("03"), [`order:${order}`, `dispatch:${dispatch}`]],
     [driver("04"), []],
+    // 주문에 딸리지 않은 변경은 관리자와 당사자에게만 보낸다.
+    [driver("12"), ["member:driver-12", `account:${account!.id}`, "vehicle:DEMO-12"]],
   ];
   const live = viewers.map(([actor]) => connect({}, actor));
   const cursors = await Promise.all(live.map(async (s) => (await s.next()).cursor));
@@ -180,7 +185,10 @@ test("볼 수 있는 변경만 보낸다. 다시 연결해 놓친 변경을 받�
   await note("dispatch", dispatch, order);
   await note("settlement", settlement, order);
   await note("order", other, other);
-  await note("member", "driver-12"); // 주문에 딸리지 않은 변경은 관리자에게만 보낸다.
+  await note("member", "driver-12");
+  await note("account", account!.id);
+  await note("account", orgAccount!.id); // 소속 업체의 계좌는 소속 기사에게도 보내지 않는다.
+  await note("vehicle", "DEMO-12");
   await change("end");
 
   const missed = viewers.map(([actor], i) => connect({ after: cursors[i] }, actor));

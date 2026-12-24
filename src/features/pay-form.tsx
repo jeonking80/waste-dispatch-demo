@@ -1,0 +1,40 @@
+"use client";
+
+import { useState } from "react";
+import { won } from "@/domain/format";
+import { paymentProblem } from "@/domain/money";
+import { FIELD, PRIMARY_BUTTON } from "@/ui/styles";
+import { useCommand } from "@/ui/use-command";
+
+/** 남은 금액 안에서 나누어 지급할 수 있다. */
+export function PayForm({ id, remaining }: { id: number; remaining: number }) {
+  const { run, busy, error } = useCommand("shipper", "settlement.pay");
+  const [text, setText] = useState(String(remaining));
+  const amount = text === "" ? NaN : Number(text);
+  const problem = paymentProblem(amount, { total: remaining, paid: 0 });
+  return (
+    <form
+      className="w-full space-y-3 sm:max-w-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run({ id, amount });
+      }}
+    >
+      <label className="block space-y-1">
+        <span className="font-medium">지급할 금액(원)</span>
+        <input className={FIELD} type="number" inputMode="numeric" min={1} max={remaining} required value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <p className="text-sm text-stone-600" role="status">
+        {problem ?? (amount < remaining ? `지급하고 나면 ${won(remaining - amount)}이 남습니다.` : "남은 금액을 모두 지급합니다.")}
+      </p>
+      <button className={PRIMARY_BUTTON} disabled={busy || problem !== null}>
+        {problem ? "지급 입력" : `${won(amount)} 지급 입력`}
+      </button>
+      {error && (
+        <p className="text-sm text-red-800" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}

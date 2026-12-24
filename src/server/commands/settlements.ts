@@ -1,9 +1,10 @@
 import type { Actor } from "@/domain/actor";
-import { paymentProblem, statusForBalance, type Balance } from "@/domain/money";
+import { adjustmentProblem, paymentProblem, statusForBalance, type Balance } from "@/domain/money";
 import { kstDate } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import { now } from "../clock";
 import type { Queryable } from "../db/types";
+import { OF_PAYEE, lockPayee } from "./accounts";
 import { CommandError } from "./error";
 import type { Context } from "./perform";
 import { transition } from "./transition";
@@ -23,20 +24,74 @@ export async function paySettlement(context: Context, actor: Actor, id: number, 
     action: "settlement.pay",
     actor,
     id,
-    decide: async () => {
+    decide: async ({ facts }) => {
       const balance = await balanceOf(tx, id);
       const problem = paymentProblem(amount, balance);
       if (problem) throw new CommandError("INVALID", problem);
+      const { userId, orgId } = facts.payee!;
+      await lockPayee(tx, { userId, orgId });
       const at = now();
       const [payment] = await tx.query(
         `INSERT INTO payments (settlement_id, account_id, amount, paid_on, created_by, created_at)
-         SELECT s.id, a.id, $2, $3, $4, $5 FROM settlements s JOIN payout_accounts a ON a.status = 'ACTIVE'
-           AND a.payee_user_id IS NOT DISTINCT FROM s.payee_user_id AND a.payee_org_id IS NOT DISTINCT FROM s.payee_org_id
-         WHERE s.id = $1 RETURNING id`,
-        [id, amount, kstDate(at), actor.id, at],
+         SELECT $3, id, $4, $5, $6, $7 FROM payout_accounts WHERE ${OF_PAYEE} AND status = 'ACTIVE' RETURNING id`,
+        [userId, orgId, id, amount, kstDate(at), actor.id, at],
       );
       if (!payment) throw new CommandError("BLOCKED", "받는 쪽에 사용 중인 계좌가 없습니다.");
       return statusForBalance({ total: balance.total, paid: balance.paid + amount });
+    },
+  });
+  return to;
+}
+
+export async function disputeSettlement(context: Context, actor: Actor, id: number, reason: string | null): Promise<void> {
+  await transition(context, { action: "settlement.dispute", actor, id, reason, set: { disputed_at: now(), disputed_by: actor.id, dispute_reason: reason } });
+}
+
+/** 이의를 처리하는 방법은 고른 사유로 정해진다. 조정은 금액, 지급 기록 취소는 지급 번호가 있어야 한다. */
+export interface Resolution {
+  reason: string | null;
+  amount: number | null;
+  paymentId: number | null;
+}
+
+/** 이의 1건을 조정 항목 추가, 지급 기록 취소, 기각 중 하나로 닫는다. 이미 적은 원장은 고치지 않는다. */
+export async function resolveDispute(context: Context, actor: Actor, id: number, { reason, amount, paymentId }: Resolution): Promise<Status> {
+  const { tx } = context;
+  const { to } = await transition(context, {
+    action: "settlement.resolve",
+    actor,
+    id,
+    reason,
+    set: { disputed_at: null, disputed_by: null, dispute_reason: null },
+    decide: async ({ facts }) => {
+      await lockPayee(tx, facts.payee!);
+      if (reason === "AMOUNT_CORRECTED") {
+        const problem = adjustmentProblem(amount ?? 0, await balanceOf(tx, id));
+        if (problem) throw new CommandError("INVALID", problem);
+        // 원장에는 왜 조정했는지 알 수 있도록 이의의 사유를 남긴다.
+        await tx.query(
+          `INSERT INTO ledger_entries (settlement_id, kind, amount, reason, created_by, created_at)
+           SELECT id, 'ADJUSTMENT', $2, dispute_reason, $3, $4 FROM settlements WHERE id = $1`,
+          [id, amount, actor.id, now()],
+        );
+      } else if (reason === "PAYMENT_VOIDED") {
+        const [payment] = await tx.query(
+          `UPDATE payments p SET voided_at = $3, void_reason = s.dispute_reason FROM settlements s
+           WHERE s.id = $1 AND p.settlement_id = s.id AND p.id = $2 AND p.voided_at IS NULL RETURNING p.id`,
+          [id, paymentId, now()],
+        );
+        if (!payment) throw new CommandError("INVALID", "취소할 지급 기록을 골라 주세요.");
+      }
+      const status = statusForBalance(await balanceOf(tx, id));
+      // 다 지급한 뒤에 계좌가 바뀌었으면 그때는 표시하지 않았다. 다시 지급할 금액이 생겼으므로 여기서 표시한다.
+      if (status !== "AWAITING_RECEIPT") {
+        await tx.query(
+          `UPDATE settlements SET account_changed = true
+           WHERE id = $1 AND EXISTS (SELECT 1 FROM payments p JOIN payout_accounts a ON a.id = p.account_id WHERE p.settlement_id = $1 AND a.status = 'OLD')`,
+          [id],
+        );
+      }
+      return status;
     },
   });
   return to;

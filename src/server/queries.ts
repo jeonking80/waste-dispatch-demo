@@ -1,10 +1,11 @@
 import type { Actor } from "@/domain/actor";
 import type { WasteType, Zone } from "@/domain/catalog";
 import type { Evidence, ReportLocation } from "@/domain/report";
-import type { Slot } from "@/domain/schedule";
+import { kstDate, type Slot } from "@/domain/schedule";
 import type { Status } from "@/domain/status";
 import type { Activity } from "@/domain/activity";
 import type { Action } from "@/domain/transitions";
+import { now } from "./clock";
 import type { Queryable } from "./db/types";
 import { visibleDispatches, visibleHistory, visibleOrders, visibleSettlements } from "./visibility";
 
@@ -127,6 +128,14 @@ export interface SettlementSummary {
   dueOn: string;
   total: number;
   paid: number;
+  /** 지금 지급하면 들어갈 계좌 */
+  account: string | null;
+  accountChanged: boolean;
+  /** 연체: 지급 예정일이 지났는데 잔액이 남았다 */
+  overdue: boolean;
+  /** 처리 중인 이의 */
+  disputedBy: string | null;
+  disputeReason: string | null;
 }
 
 export function listSettlements(db: Queryable, actor: Actor, id: number | null = null): Promise<SettlementSummary[]> {
@@ -135,11 +144,15 @@ export function listSettlements(db: Queryable, actor: Actor, id: number | null =
     `SELECT s.id, d.order_id AS "orderId", s.status, g.name AS payer, coalesce(p.name, u.name) AS payee, u.name AS driver,
             o.starts_at AS "startsAt", o.slot, s.due_on::text AS "dueOn",
             (SELECT coalesce(sum(amount), 0)::bigint FROM ledger_entries l WHERE l.settlement_id = s.id) AS total,
-            (SELECT coalesce(sum(amount), 0)::bigint FROM payments m WHERE m.settlement_id = s.id AND m.voided_at IS NULL) AS paid
+            (SELECT coalesce(sum(amount), 0)::bigint FROM payments m WHERE m.settlement_id = s.id AND m.voided_at IS NULL) AS paid,
+            (SELECT label FROM payout_accounts a WHERE a.status = 'ACTIVE' AND a.payee_user_id IS NOT DISTINCT FROM s.payee_user_id AND a.payee_org_id IS NOT DISTINCT FROM s.payee_org_id) AS account,
+            s.account_changed AND s.status <> 'COMPLETED' AS "accountChanged", s.status IN ('UNPAID', 'PARTIAL') AND s.due_on < $3::date AS overdue,
+            b.name AS "disputedBy", s.dispute_reason AS "disputeReason"
      FROM settlements s JOIN dispatches d ON d.id = s.dispatch_id JOIN orders o ON o.id = d.order_id
        JOIN organizations g ON g.id = s.payer_org_id JOIN users u ON u.id = d.driver_id LEFT JOIN organizations p ON p.id = s.payee_org_id
+       LEFT JOIN users b ON b.id = s.disputed_by
      WHERE ${sql} AND ($2::int IS NULL OR s.id = $2) ORDER BY s.due_on, s.id`,
-    [key, id],
+    [key, id, kstDate(now())],
   );
 }
 
@@ -148,16 +161,77 @@ export interface Payment {
   amount: number;
   paidOn: string;
   account: string;
+  /** 취소한 지급이면 그 사유 */
+  voidReason: string | null;
 }
 
 /** 정산을 볼 수 있는지 먼저 확인한 뒤에 부른다. */
 export function listPayments(db: Queryable, settlementId: number): Promise<Payment[]> {
   return db.query(
-    `SELECT m.id, m.amount, m.paid_on::text AS "paidOn", a.label AS account
-     FROM payments m JOIN payout_accounts a ON a.id = m.account_id WHERE m.settlement_id = $1 AND m.voided_at IS NULL ORDER BY m.id`,
+    `SELECT m.id, m.amount, m.paid_on::text AS "paidOn", a.label AS account, m.void_reason AS "voidReason"
+     FROM payments m JOIN payout_accounts a ON a.id = m.account_id WHERE m.settlement_id = $1 ORDER BY m.id`,
     [settlementId],
   );
 }
+
+export interface LedgerEntry {
+  id: number;
+  kind: "FARE" | "ADJUSTMENT";
+  amount: number;
+  reason: string | null;
+  at: Date;
+}
+
+/** 정산을 볼 수 있는지 먼저 확인한 뒤에 부른다. */
+export const listLedger = (db: Queryable, settlementId: number): Promise<LedgerEntry[]> =>
+  db.query("SELECT id, kind, amount, reason, created_at AS at FROM ledger_entries WHERE settlement_id = $1 ORDER BY id", [settlementId]);
+
+/** 받는 쪽이 쓰는 계좌와 심사 중인 계좌 */
+export interface PayoutAccount {
+  payeeId: string;
+  payee: string;
+  current: string | null;
+  reviewId: number | null;
+  review: string | null;
+}
+
+const PAYOUT_ACCOUNT = `SELECT p.id AS "payeeId", p.name AS payee, a.label AS current, r.id AS "reviewId", r.label AS review FROM`;
+
+export async function findDriverAccount(db: Queryable, driverId: string): Promise<PayoutAccount> {
+  const [row] = await db.query<PayoutAccount>(
+    `${PAYOUT_ACCOUNT} users p LEFT JOIN payout_accounts a ON a.payee_user_id = p.id AND a.status = 'ACTIVE'
+       LEFT JOIN payout_accounts r ON r.payee_user_id = p.id AND r.status = 'REVIEW' WHERE p.id = $1`,
+    [driverId],
+  );
+  return row!;
+}
+
+/** 심사 중인 계좌. 관리자 화면에서만 쓴다. */
+export const listAccountReviews = (db: Queryable): Promise<PayoutAccount[]> =>
+  db.query(
+    `${PAYOUT_ACCOUNT} users p JOIN payout_accounts r ON r.payee_user_id = p.id AND r.status = 'REVIEW'
+       LEFT JOIN payout_accounts a ON a.payee_user_id = p.id AND a.status = 'ACTIVE' ORDER BY r.id`,
+  );
+
+/** 소속 업체의 계좌. 관리자 화면에서만 쓴다. */
+export const listOrgAccounts = (db: Queryable): Promise<PayoutAccount[]> =>
+  db.query(
+    `${PAYOUT_ACCOUNT} organizations p LEFT JOIN payout_accounts a ON a.payee_org_id = p.id AND a.status = 'ACTIVE'
+       LEFT JOIN payout_accounts r ON r.payee_org_id = p.id AND r.status = 'REVIEW' WHERE p.kind = 'CARRIER' ORDER BY p.id`,
+  );
+
+export interface Applicant extends Vehicle {
+  driverId: string;
+  driver: string;
+  org: string | null;
+}
+
+/** 가입 심사를 기다리는 기사. 관리자 화면에서만 쓴다. */
+export const listApplicants = (db: Queryable): Promise<Applicant[]> =>
+  db.query(
+    `SELECT u.id AS "driverId", u.name AS driver, g.name AS org, v.id, v.tonnage, v.waste_types AS "wasteTypes", v.zones, v.on_break AS "onBreak"
+     FROM users u JOIN vehicles v ON v.driver_id = u.id LEFT JOIN organizations g ON g.id = u.org_id WHERE u.approval = 'PENDING' ORDER BY u.id`,
+  );
 
 export interface HistoryEntry {
   id: number;
@@ -165,11 +239,16 @@ export interface HistoryEntry {
   action: Activity;
   to: Status | null;
   actor: string | null;
+  /** 주문에 딸리지 않은 기록의 대상. 예: 심사한 기사 */
+  target: string | null;
   reason: string | null;
   at: Date;
 }
 
-const HISTORY = `SELECT e.id, e.order_id AS "orderId", e.action, e.to_status AS "to", u.name AS actor, e.reason, e.created_at AS at
+const HISTORY = `SELECT e.id, e.order_id AS "orderId", e.action, e.to_status AS "to", u.name AS actor, e.reason, e.created_at AS at,
+    CASE e.entity WHEN 'member' THEN (SELECT name FROM users WHERE id = e.entity_id)
+      WHEN 'account' THEN (SELECT label FROM payout_accounts WHERE id::text = e.entity_id)
+      WHEN 'vehicle' THEN e.entity_id END AS target
   FROM events e LEFT JOIN users u ON u.id = e.actor_id`;
 
 /** 주문의 진행 기록. 제안이 마감된 기록은 기사 수만큼 생기므로 뺀다. */

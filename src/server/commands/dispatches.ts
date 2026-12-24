@@ -5,6 +5,7 @@ import type { Status } from "@/domain/status";
 import { now } from "../clock";
 import { reassign } from "./offers";
 import { expireIfStarted, finishIfDone, reopenIfVacant } from "./orders";
+import { OF_PAYEE, lockPayee } from "./accounts";
 import type { Context } from "./perform";
 import { transition } from "./transition";
 
@@ -63,11 +64,18 @@ export async function settleDispatch(context: Context, actor: Actor, id: number)
   );
   const { fare, driver_id, payee_org_id, payer, terms } = dispatch!;
   const at = now();
+  const payee = { userId: payee_org_id ? null : driver_id, orgId: payee_org_id };
+  // 계좌가 바뀐 뒤 처음 확정하는 정산 1건에만 '계좌 변경됨'을 표시한다.
+  await lockPayee(tx, payee);
+  const [changed] = await tx.query(
+    `UPDATE payout_accounts SET warn_next_settlement = false WHERE ${OF_PAYEE} AND status = 'ACTIVE' AND warn_next_settlement RETURNING id`,
+    [payee.userId, payee.orgId],
+  );
   const initial: Status<"settlement"> = "UNPAID";
   const [settlement] = await tx.query<{ id: number }>(
-    `INSERT INTO settlements (dispatch_id, payer_org_id, payee_user_id, payee_org_id, due_on, status, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [id, payer, payee_org_id ? null : driver_id, payee_org_id, addDays(kstDate(at), terms), initial, at],
+    `INSERT INTO settlements (dispatch_id, payer_org_id, payee_user_id, payee_org_id, due_on, status, account_changed, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [id, payer, payee.userId, payee.orgId, addDays(kstDate(at), terms), initial, Boolean(changed), at],
   );
   await tx.query("INSERT INTO ledger_entries (settlement_id, kind, amount, created_by, created_at) VALUES ($1, 'FARE', $2, $3, $4)", [
     settlement!.id,

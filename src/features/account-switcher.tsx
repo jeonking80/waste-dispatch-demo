@@ -9,7 +9,7 @@ export function AccountSwitcher({ accounts, current }: { accounts: Account[]; cu
   const roles = [...new Set(accounts.map((a) => a.role))];
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-x-2 border-b border-stone-200 bg-white px-4 py-1.5 text-sm">
+    <div className="flex flex-wrap items-center justify-end gap-x-2 border-b border-stone-200 bg-white px-4 py-1.5 text-sm print:hidden">
       {failed && <p role="alert">계정을 바꾸지 못했습니다. 다시 골라 주세요.</p>}
       <label className="flex items-center gap-2">
         계정
