@@ -27,7 +27,40 @@ async function dispute(pane: FrameLocator, reason: string, label = "이의 제�
   await pane.getByRole("button", { name: `${label} 확정` }).click();
 }
 
-test("시나리오 4: 일부 지급 뒤 이의를 내면 관리자가 금액을 조정하고, 잔액을 지급하면 정산이 끝난다", async ({ page }) => {
+test("시나리오 4: 모두 지급한 뒤 이의를 내면 관리자가 추가 금액을 더하고, 늘어난 잔액을 지급하면 정산이 끝난다", async ({ page }) => {
+  const [shipper, driver, manager] = await start(page);
+  await settle(page, 1, 1);
+  await shipper.getByRole("link", { name: "지급할 정산" }).click();
+  await shipper.getByRole("link", { name: "정산 1번 보기" }).click();
+  await driver.getByRole("link", { name: "받을 정산" }).click();
+  await driver.getByRole("link", { name: "정산 1번 보기" }).click();
+
+  await shipper.getByRole("button", { name: "250,000원 지급 입력" }).click();
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("settlement-status")).toHaveText("수령 확인 대기");
+  await expect(driver.getByRole("button", { name: "수령 확인" })).toBeVisible();
+  await dispute(driver, "물량이 다름");
+  await expect(shipper.getByText("이의 처리 중입니다. 기사 01 · 물량이 다름")).toBeVisible();
+  await expect(driver.getByRole("button", { name: "수령 확인" })).toHaveCount(0);
+
+  await manager.getByRole("link", { name: "정산", exact: true }).click();
+  const form = manager.getByRole("form", { name: "이의 처리" });
+  await form.getByLabel("금액 조정").check();
+  await form.getByLabel("조정한 뒤의 정산 금액(원)").fill("270000");
+  await expect(form.getByRole("status")).toHaveText("조정 항목 +20,000원을 추가합니다. 남은 금액은 20,000원이 됩니다.");
+  await form.getByRole("button", { name: "이의 처리" }).click();
+  await expect(manager.getByText("처리할 이의가 없습니다.")).toBeVisible();
+
+  for (const pane of [shipper, driver]) {
+    await expect(pane.getByTestId("settlement-status")).toHaveText("일부 지급");
+    await expect(row(pane, "정산 내역").getByRole("listitem")).toHaveText(["운송료250,000원", "조정 · 물량이 다름+20,000원"]);
+  }
+  await shipper.getByRole("button", { name: "20,000원 지급 입력", exact: true }).click();
+  await driver.getByRole("button", { name: "수령 확인" }).click();
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");
+  await expect(row(manager, "정산 완료")).toContainText("270,000원");
+});
+
+test("일부 지급 뒤 이의를 내면 처리할 때까지 지급이 막히고, 감액한 뒤 잔액을 지급하면 정산이 끝난다", async ({ page }) => {
   const [shipper, driver, manager] = await start(page);
   await settle(page, 1, 1);
   await shipper.getByRole("link", { name: "지급할 정산" }).click();
@@ -47,6 +80,11 @@ test("시나리오 4: 일부 지급 뒤 이의를 내면 관리자가 금액을 
   await dispute(driver, "물량이 다름");
   await expect(shipper.getByText("이의 처리 중입니다. 기사 01 · 물량이 다름")).toBeVisible();
   await expect(driver.getByRole("button", { name: "이의 제기" })).toHaveCount(0);
+  // 화면에서는 입력 칸이 사라지고, 서버도 거부한다.
+  await expect(shipper.getByText("이의 처리 중입니다. 관리자가 이의를 처리한 뒤에 지급할 수 있습니다.")).toBeVisible();
+  await expect(shipper.getByRole("button", { name: /지급 입력$/ })).toHaveCount(0);
+  const refused = await service(page, 1, "settlement.pay", { id: 1, amount: 150_000 });
+  expect([refused.status(), (await refused.json()).code]).toEqual([409, "BLOCKED"]);
   await expect(row(manager, "이의")).toContainText("정산 1번 · 기사 01 · 물량이 다름");
 
   await manager.getByRole("link", { name: "정산", exact: true }).click();
@@ -61,6 +99,7 @@ test("시나리오 4: 일부 지급 뒤 이의를 내면 관리자가 금액을 
   await expect(manager.getByText("처리할 이의가 없습니다.")).toBeVisible();
 
   await expect(row(driver, "정산 내역").getByRole("listitem")).toHaveText(["운송료250,000원", "조정 · 물량이 다름-20,000원"]);
+  await expect(shipper.getByText("관리자가 이의를 처리한 뒤에")).toHaveCount(0);
   await shipper.getByRole("button", { name: "130,000원 지급 입력" }).click();
   await driver.getByRole("button", { name: "수령 확인" }).click();
   for (const pane of [shipper, driver]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");

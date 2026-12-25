@@ -130,6 +130,20 @@ test.each(["order", "offer", "dispatch", "settlement"] as Entity[])("%s: 상태 
   expect([...passed].sort()).toEqual([...wanted].sort());
 });
 
+test("이의를 처리하는 동안에는 지급할 수 있던 정산도 지급과 수령 확인이 막힌다", async () => {
+  const rows = (await db.query<Row>(ROWS.settlement)).filter((r) => r.status !== "COMPLETED");
+  expect(new Set(rows.map((r) => r.status)).size).toBe(3);
+  for (const row of rows) {
+    const { 배출자, 기사, "다른 배출자": other } = people(row);
+    const [action, actor] = row.status === "AWAITING_RECEIPT" ? (["settlement.receive", 기사!] as const) : (["settlement.pay", 배출자!] as const);
+    const body = { id: row.id, amount: 1 };
+    expect(await attempt(actor, action, body, asPayee(row, false, false)), `${row.status} / 이의 없음`).toBe("OK");
+    expect(await attempt(actor, action, body, asPayee(row, false, true)), `${row.status} / 이의 처리 중`).toBe("BLOCKED");
+    // 권한이 없는 사람에게는 이의가 있는지 알려 주지 않는다.
+    expect(await attempt(other!, action, body, asPayee(row, false, true)), `${row.status} / 다른 배출자`).toBe("FORBIDDEN");
+  }
+});
+
 test("전이표 밖의 명령도 권한이 있는 사람만 할 수 있다", async () => {
   const [review] = await db.query<{ id: number }>("SELECT id FROM payout_accounts WHERE status = 'REVIEW'");
   const [open] = await db.query<{ id: number }>("SELECT id FROM orders WHERE status = 'OPEN' ORDER BY id LIMIT 1");

@@ -165,9 +165,21 @@ export function dbContract(name: string, open: () => Promise<Db>) {
             });
             return to;
           });
-        const results = await Promise.allSettled([pay(), dispute(), pay(), dispute(), pay(), pay(), pay()]);
-        // 네 번이면 잔액이 0원이 되고 다섯 번째 지급은 거부된다. 이의는 1건만 받는다.
-        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+        const paidTimes = () => count(`payments WHERE settlement_id = ${settlement}`);
+        const [first, one, second, two, third] = await Promise.allSettled([pay(), dispute(), pay(), dispute(), pay()]);
+        // 이의는 1건만 받고, 그 뒤의 지급은 막힌다. 먼저 처리된 지급은 그대로 남는다.
+        expect([one, two].filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const pays = [first, second, third];
+        for (const r of pays) if (r.status === "rejected") expect(r.reason).toMatchObject({ code: "BLOCKED" });
+        const before = await paidTimes();
+        expect(before).toBe(pays.filter((r) => r.status === "fulfilled").length);
+        expect(await statusOf("settlements", settlement)).toBe(before ? "PARTIAL" : "UNPAID");
+
+        // 이의가 끝난 뒤에는 네 번이면 잔액이 0원이 되고 그다음 지급은 거부된다.
+        await db.query("UPDATE settlements SET disputed_at = NULL, disputed_by = NULL, dispute_reason = NULL WHERE id = $1", [settlement]);
+        const rest = await Promise.allSettled([pay(), pay(), pay(), pay(), pay()]);
+        expect(rest.filter((r) => r.status === "fulfilled")).toHaveLength(4 - before);
+        expect(await paidTimes()).toBe(4);
         expect(await statusOf("settlements", settlement)).toBe("AWAITING_RECEIPT");
         const steps = await db.query<{ action: string; from_status: string; to_status: string }>(
           "SELECT action, from_status, to_status FROM events WHERE topic = $1 ORDER BY id",

@@ -7,6 +7,7 @@ import type { Activity } from "@/domain/activity";
 import type { Action } from "@/domain/transitions";
 import { now } from "./clock";
 import type { Queryable } from "./db/types";
+import { OVERLAPS } from "./matching";
 import { visibleDispatches, visibleHistory, visibleOrders, visibleSettlements } from "./visibility";
 
 // 화면이 쓰는 조회. 모두 볼 수 있는 것만 돌려준다.
@@ -34,11 +35,14 @@ export interface OrderSummary extends Job {
   required: number;
   remaining: number;
   source: "DIRECT" | "PHONE";
-  /** 배차 지연: 빈자리가 있는데 답을 기다리는 제안이 없다. 설계안 2-4 */
+  /** 배차 지연: 빈자리가 있는데, 답을 기다리는 제안 가운데 지금 수락할 수 있는 것이 없다. */
   delayed: boolean;
 }
 
-const DELAYED = `o.status = 'OPEN' AND o.remaining_count > 0 AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')`;
+// 제안을 받은 기사가 같은 시간의 다른 주문을 맡으면 그 제안은 남아 있어도 수락할 수 없다.
+const DELAYED = `o.status = 'OPEN' AND o.remaining_count > 0 AND NOT EXISTS (
+  SELECT 1 FROM offers f JOIN users u ON u.id = f.driver_id AND u.approval = 'APPROVED'
+  WHERE f.order_id = o.id AND f.status = 'PENDING' AND NOT EXISTS (SELECT 1 FROM dispatches d WHERE d.driver_id = f.driver_id AND ${OVERLAPS}))`;
 const ORDER = `${JOB}, o.status, o.required_count AS required, o.remaining_count AS remaining, o.source,
   ${DELAYED} AS delayed`;
 

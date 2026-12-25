@@ -1,6 +1,9 @@
 import { ZONES, adjacentZones, type Zone } from "@/domain/catalog";
 import type { Queryable } from "./db/types";
 
+/** 주문 o와 같은 시간에 이미 맡은 배차 d. 기사는 한 번에 한 건만 맡을 수 있다. */
+export const OVERLAPS = "d.status IN ('CONFIRMED', 'IN_PROGRESS') AND d.during && tstzrange(o.starts_at, o.ends_at)";
+
 /**
  * 제안을 받을 수 있는 기사: 승인됐고, 휴무가 아니고, 톤수와 폐기물 종류가 맞고, 같은 시간에 다른 배차가 없다.
  * 이 주문의 답을 기다리는 중이거나 이미 맡고 있는 기사는 뺀다. $1은 주문 번호다.
@@ -13,7 +16,7 @@ const AVAILABLE = `
     AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.driver_id = u.id AND f.status = 'PENDING')
     AND NOT EXISTS (SELECT 1 FROM dispatches d WHERE d.driver_id = u.id AND (
           (d.order_id = o.id AND d.status <> 'CANCELLED')
-          OR (d.status IN ('CONFIRMED', 'IN_PROGRESS') AND d.during && tstzrange(o.starts_at, o.ends_at))))`;
+          OR (${OVERLAPS})))`;
 
 /** 자동으로 제안할 기사. 같은 권역의 기사가 남은 대수보다 적으면 인접 권역까지 넓힌다. */
 export async function findCandidates(db: Queryable, orderId: number): Promise<string[]> {

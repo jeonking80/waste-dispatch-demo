@@ -85,35 +85,37 @@ test("시연 보드에서 시나리오 5개를 안내 순서대로 이어서 시
     await expect(shipper.getByText("취소된 기사 02의 배차를 대신함")).toBeVisible();
   });
 
-  await test.step("3. 위치 이상과 보완 요청", async () => {
+  await test.step("3. 위치 이탈과 관리자 검수", async () => {
     const [shipper, driver, admin] = await start(page, 3);
     await report(driver, "완료 보고", true);
     await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 필요");
     const card = region(admin, "확인 필요").locator("> ul > li").filter({ hasText: "기사 01" });
-    await confirm(card, "보완 요청", "위치 다시 확인 필요");
-    await report(driver, "다시 보고");
-    await expect(shipper.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveText([/1차 보고.*허용 거리 300m 밖/, /2차 보고.*위치와 증빙 정상/]);
-    await shipper.getByRole("button", { name: "완료 확인" }).click();
-    for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("확인 완료");
+    await expect(card).toContainText("허용 거리 300m 밖");
+    await confirm(card, "정상 처리", "위치 오차로 판단함");
+    await expect(card).toHaveCount(0);
+    // 보기만 하는 마지막 순서로 자막이 넘어간다.
+    await expect(page.getByTestId("studio-caption")).toContainText("3/3 배출자·기사");
+    for (const pane of [shipper, driver]) {
+      await expect(pane.getByTestId("dispatch-status")).toHaveText("확인 완료");
+      await expect(pane.getByText("정상 처리 · 위치 오차로 판단함").first()).toBeVisible();
+    }
   });
 
-  await test.step("4. 일부 지급과 이의 조정", async () => {
+  await test.step("4. 정산 이의와 원장 조정", async () => {
     const [shipper, driver, admin] = await start(page, 4);
-    await shipper.getByLabel("지급할 금액(원)").fill("100000");
-    await shipper.getByRole("button", { name: "100,000원 지급 입력" }).click();
-    await expect(driver.getByTestId("settlement-status")).toHaveText("일부 지급");
+    await shipper.getByRole("button", { name: "250,000원 지급 입력" }).click();
+    await expect(driver.getByTestId("settlement-status")).toHaveText("수령 확인 대기");
     await confirm(driver, "이의 제기", "물량이 다름");
-    // 이의를 처리하는 동안에도 지급할 수 있지만, 기다리는 것이 좋다고 알려 준다.
-    await expect(shipper.getByText("처리된 뒤에 지급하는 것이 좋습니다.")).toBeVisible();
+    await expect(driver.getByRole("button", { name: "수령 확인" })).toHaveCount(0);
     const card = region(admin, "처리할 이의").locator("> ul > li").filter({ hasText: "정산 6번" });
     await card.getByLabel("금액 조정").check();
-    await card.getByLabel("조정한 뒤의 정산 금액(원)").fill("230000");
+    await card.getByLabel("조정한 뒤의 정산 금액(원)").fill("270000");
     await card.getByRole("button", { name: "이의 처리" }).click();
-    await expect(region(shipper, "정산 내역")).toContainText("-20,000원");
-    await expect(shipper.getByText("처리된 뒤에 지급하는 것이 좋습니다.")).toHaveCount(0);
-    await shipper.getByRole("button", { name: "130,000원 지급 입력" }).click();
+    await expect(region(shipper, "정산 내역")).toContainText("+20,000원");
+    await shipper.getByRole("button", { name: "20,000원 지급 입력", exact: true }).click();
     await driver.getByRole("button", { name: "수령 확인" }).click();
     for (const pane of [shipper, driver]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");
+    await expect(region(admin, "정산 완료").locator("li").filter({ hasText: "정산 6번" }).first()).toContainText("270,000원");
   });
 
   await test.step("5. 동시 수락", async () => {

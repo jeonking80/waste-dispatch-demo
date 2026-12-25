@@ -3,12 +3,11 @@
 import { useState } from "react";
 import { won } from "@/domain/format";
 import { paymentProblem } from "@/domain/money";
-import { Notice } from "@/ui/parts";
 import { FIELD, PRIMARY_BUTTON } from "@/ui/styles";
 import { useCommand } from "@/ui/use-command";
 
 /** 남은 금액 안에서 나누어 지급할 수 있다. */
-export function PayForm({ id, remaining, disputed }: { id: number; remaining: number; disputed: boolean }) {
+export function PayForm({ id, remaining }: { id: number; remaining: number }) {
   const { run, busy, error } = useCommand("shipper", "settlement.pay");
   const [text, setText] = useState(String(remaining));
   const amount = text === "" ? NaN : Number(text);
@@ -21,7 +20,6 @@ export function PayForm({ id, remaining, disputed }: { id: number; remaining: nu
         void run({ id, amount });
       }}
     >
-      {disputed && <Notice>이의를 처리하면서 금액이 바뀔 수 있습니다. 처리된 뒤에 지급하는 것이 좋습니다.</Notice>}
       <label className="block space-y-1">
         <span className="font-semibold">지급할 금액(원)</span>
         <input className={`${FIELD} text-lg font-bold tabular-nums`} type="number" inputMode="numeric" min={1} max={remaining} required value={text} onChange={(e) => setText(e.target.value)} />

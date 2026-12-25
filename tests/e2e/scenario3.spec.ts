@@ -23,33 +23,77 @@ async function confirm(pane: FrameLocator, label: string, reason: string) {
   await pane.getByRole("button", { name: `${label} 확정` }).click();
 }
 
-test("시나리오 3: 하차지에서 벗어나 보고하면 보완을 요청하고, 다시 보고하면 확인 완료가 된다", async ({ page }) => {
+test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면 관리자가 정상 처리하고, 다시 보고하지 않아도 확인 완료가 된다", async ({ page }) => {
   const [shipper, driver, admin] = await startRun(page);
   await driver.getByRole("link", { name: "완료 보고" }).click();
   await driver.getByLabel("하차지에서 벗어남 · 1,500m").check();
   await driver.getByLabel("하차 사진").check();
   await driver.getByLabel("계량표").check();
-  await expect(driver.getByRole("status")).toContainText("관리자가 먼저 확인합니다");
+  await expect(driver.getByRole("status")).toContainText("허용 거리(300m)를 벗어났거나 위치 확인에 실패했습니다. 보고는 접수되며");
   await driver.getByRole("button", { name: "완료 보고" }).click();
-  await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 필요");
-  await expect(shipper.getByTestId("dispatch-status")).toHaveText("확인 필요");
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("확인 필요");
   await expect(shipper.getByRole("button", { name: "완료 확인" })).toHaveCount(0);
 
   const alert = admin.getByRole("region", { name: "확인 필요" });
   await expect(alert).toContainText("기사 01");
   await alert.getByRole("link", { name: "검수 화면으로" }).click();
-  await expect(admin.getByRole("list", { name: "완료 보고" })).toContainText("허용 거리 300m 밖");
-  await confirm(admin, "보완 요청", "위치 다시 확인 필요");
+  await expect(admin.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveText([/1차 보고.*1,500m.*허용 거리 300m 밖$/]);
+  await confirm(admin, "정상 처리", "위치 오차로 판단함");
   await expect(admin.getByText("확인할 완료 보고가 없습니다.")).toBeVisible();
 
-  await expect(driver.getByText("보완 요청 · 위치 다시 확인 필요")).toBeVisible();
+  for (const pane of [shipper, driver]) {
+    await expect(pane.getByTestId("dispatch-status")).toHaveText("확인 완료");
+    await expect(pane.getByText("정상 처리 · 위치 오차로 판단함").first()).toBeVisible();
+    await expect(pane.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveCount(1);
+  }
+  await expect(driver.getByRole("link", { name: "다시 보고" })).toHaveCount(0);
+});
+
+test("증빙이 빠지면 보고를 보내지 않고 빠진 것을 알려 주며, 모두 고르면 안내가 사라지고 보고된다", async ({ page }) => {
+  const [, driver] = await startRun(page);
+  const sent: string[] = [];
+  page.on("request", (r) => void (r.url().includes("/commands/") && sent.push(r.url().split("/").pop()!)));
+  await driver.getByRole("link", { name: "완료 보고" }).click();
+  const [status, alert, submit] = [driver.getByRole("status"), driver.locator("form").getByRole("alert"), driver.getByRole("button", { name: "완료 보고" })];
+  await expect(status).toHaveText("하차 사진과 계량표를 모두 첨부해야 완료 보고를 제출할 수 있습니다.");
+  await expect(alert).toHaveCount(0);
+  await submit.click();
+  await expect(alert).toHaveText("빠진 증빙: 하차 사진, 계량표. 첨부한 뒤 다시 눌러 주세요.");
+  await driver.getByLabel("하차 사진").check();
+  await submit.click();
+  await expect(alert).toHaveText("빠진 증빙: 계량표. 첨부한 뒤 다시 눌러 주세요.");
+  // 위치에 문제가 있어도 증빙 안내가 먼저다.
+  await driver.getByLabel("위치 확인 실패").check();
+  await expect(status).toContainText("모두 첨부해야");
+  await submit.click();
+  await expect(alert).toBeVisible();
+  expect(sent).toEqual([]);
+  await driver.getByLabel("계량표").check();
+  await expect(alert).toHaveCount(0);
+  await expect(status).toContainText("관리자가 첨부 증빙을 확인해");
+  await driver.getByLabel("하차지 도착 · 150m").check();
+  await expect(status).toHaveText("보고하면 배출자가 완료를 확인합니다.");
+  await submit.click();
+  await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
+  expect(sent).toEqual(["dispatch.report"]);
+});
+
+test("배출자가 이상을 신고하면 관리자가 보완을 요청하고, 배출자는 기사의 1차와 2차 보고를 견주어 확인한다", async ({ page }) => {
+  const [shipper, driver, admin] = await startRun(page);
+  await asDriver(page, "dispatch.report", NORMAL);
+  await confirm(shipper, "이상 신고", "증빙이 맞지 않음");
+  await admin.getByRole("link", { name: "검수", exact: true }).click();
+  await expect(admin.getByRole("region", { name: "확인 필요" })).toContainText("이상 신고 · 증빙이 맞지 않음");
+  await confirm(admin, "보완 요청", "계량표 필요");
+  await expect(admin.getByText("확인할 완료 보고가 없습니다.")).toBeVisible();
+
+  await expect(driver.getByText("보완 요청 · 계량표 필요")).toBeVisible();
   await driver.getByRole("link", { name: "다시 보고" }).click();
   await driver.getByLabel("하차 사진").check();
   await driver.getByLabel("계량표").check();
   await driver.getByRole("button", { name: "완료 보고" }).click();
   await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
-  const reports = shipper.getByRole("list", { name: "완료 보고" }).getByRole("listitem");
-  await expect(reports).toHaveText([/1차 보고.*허용 거리 300m 밖/, /2차 보고.*위치와 증빙 정상/]);
+  await expect(shipper.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveText([/1차 보고.*위치와 증빙 정상/, /2차 보고.*위치와 증빙 정상/]);
   await shipper.getByRole("button", { name: "완료 확인" }).click();
   for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("확인 완료");
 });

@@ -5,7 +5,7 @@ import { setClock } from "@/server/clock";
 import { allowedActions } from "@/server/commands/transition";
 import type { Db } from "@/server/db/types";
 import { listNominees } from "@/server/matching";
-import { findOrder, listDispatches, listHistory, listOrders, listReports, listSettlements } from "@/server/queries";
+import { countPending, findOrder, listDispatches, listHistory, listOrders, listReports, listSettlements } from "@/server/queries";
 import { expireOrders } from "@/server/sweep";
 import { ADMIN, NORMAL, ORDER, START, driver, flowSetup, shipper } from "./flow-setup";
 
@@ -229,6 +229,34 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect((await state(id)).status).toBe("CLOSED");
     });
 
+    test("제안을 받은 기사가 같은 시간의 다른 주문을 맡아 수락할 수 없게 되면 곧바로 배차 지연으로 본다", async () => {
+      const id = await order({ wasteType: "WOOD" }); // 03, 07, 09
+      for (const no of ["07", "09"]) await decline(driver(no, no === "09" ? "carrier-1" : null), id);
+      const delayed = async () => {
+        const found = (await listOrders(db, ADMIN)).filter((o) => o.delayed).map((o) => o.orderId);
+        expect((await countPending(db)).orders).toBe(found.length); // 메뉴의 건수도 같은 기준이다.
+        return found;
+      };
+      expect([await pending(id), await delayed()]).toEqual([["03"], []]);
+
+      // 이어지는 시간대의 주문은 함께 맡을 수 있다.
+      await accept(driver("03"), await order({ slot: 2 }));
+      expect(await delayed()).toEqual([]);
+
+      const other = await accept(driver("03"), await order());
+      expect([await pending(id), await delayed()]).toEqual([["03"], [id]]);
+      await expect(accept(driver("03"), id)).rejects.toMatchObject({ code: "BLOCKED" });
+      // 관리자가 다른 기사를 지정하거나, 그 기사가 다른 배차를 취소하면 다시 기다린다.
+      await send(ADMIN, "order.reassign", { id, driverId: "driver-07" });
+      expect(await delayed()).toEqual([]);
+      await decline(driver("07"), id);
+      expect(await delayed()).toEqual([id]);
+      await cancel(driver("03"), other);
+      expect(await delayed()).toEqual([]);
+      await accept(driver("03"), id);
+      expect(await delayed()).toEqual([]);
+    });
+
     test("관리자는 권역이 다른 기사도 지정할 수 있지만 휴무이거나 승인되지 않은 기사는 지정할 수 없다", async () => {
       const id = await order({ loadingSiteId: "loading-06", tonnage: 25 }, shipper("c")); // 4권역 25톤: 11만 해당
       await decline(driver("11", "carrier-2"), id);
@@ -372,7 +400,22 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect((await state(id)).status).toBe("DONE");
     });
 
-    test("시나리오 3: 위치 이상으로 보고하면 보완을 요청하고, 다시 보고하면 확인 완료로 이어진다", async () => {
+    test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면 관리자가 정상 처리하고, 다시 보고하지 않아도 정산까지 이어진다", async () => {
+      const me = driver("01");
+      const orderId = await order();
+      const id = await running(me, orderId);
+      expect(await send(me, "dispatch.report", { id, ...NORMAL, location: "AWAY" })).toBe("NEEDS_REVIEW");
+      await expect(send(ADMIN, "dispatch.approve", { id })).rejects.toMatchObject({ code: "INVALID_REASON" });
+      await send(ADMIN, "dispatch.approve", { id, reason: "LOCATION_ERROR" });
+      for (const who of [me, shipper("a"), ADMIN]) {
+        expect(await listDispatches(db, who, orderId)).toMatchObject([{ status: "VERIFIED", lastAction: "dispatch.approve", lastReason: "LOCATION_ERROR" }]);
+        expect(await listReports(db, who, orderId)).toMatchObject([{ round: 1, location: "AWAY", distance: 1500, normal: false }]);
+      }
+      await send(ADMIN, "dispatch.settle", { id });
+      expect(await statuses(orderId)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "UNPAID" });
+    });
+
+    test("보완을 요청하면 기사가 다시 보고하고, 이전 보고를 남긴 채 확인 완료로 이어진다", async () => {
       const me = driver("01");
       const orderId = await order();
       const id = await running(me, orderId);

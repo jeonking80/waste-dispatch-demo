@@ -98,6 +98,8 @@ describe("상태만으로 정할 수 없는 조건", () => {
     ["시작 시각이 되면 수락할 수 없다", "offer.accept", "기사", "PENDING", { startsAt: NOW }, false],
     ["예정 시각 전에도 운행을 시작할 수 있다", "dispatch.start", "기사", "CONFIRMED", { startsAt: BEFORE }, true],
     ["이의 처리 중에는 수령을 확인할 수 없다", "settlement.receive", "기사", "AWAITING_RECEIPT", { disputed: true }, false],
+    ["이의 처리 중에는 지급할 수 없다", "settlement.pay", "배출자", "UNPAID", { disputed: true }, false],
+    ["일부 지급한 뒤의 이의도 지급을 막는다", "settlement.pay", "배출자", "PARTIAL", { disputed: true }, false],
     ["진행 중인 이의가 있으면 또 낼 수 없다", "settlement.dispute", "기사", "PARTIAL", { disputed: true }, false],
     ["이의가 없으면 처리할 수 없다", "settlement.resolve", "관리자", "PARTIAL", { disputed: false }, false],
   ];

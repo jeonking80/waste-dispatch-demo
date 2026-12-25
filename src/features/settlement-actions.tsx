@@ -3,6 +3,7 @@ import type { Action } from "@/domain/transitions";
 import type { Payment, SettlementSummary } from "@/server/queries";
 import { CommandButton } from "@/ui/command-button";
 import { ConfirmCommand } from "@/ui/confirm-command";
+import { Notice } from "@/ui/parts";
 import { PayForm } from "./pay-form";
 import { ResolveForm } from "./resolve-form";
 
@@ -16,14 +17,16 @@ interface Props {
 
 /** 정산 1건에 지금 할 수 있는 행동. actions에 있는 것만 보여 준다. */
 export function SettlementActions({ settlement: s, payments, role, actions }: Props) {
-  if (actions.length === 0) return null;
   const remaining = s.total - s.paid;
+  const waiting = role === "shipper" && s.disputedBy !== null && remaining > 0;
+  if (actions.length === 0 && !waiting) return null;
   // 업체 로그인이 없는 소속 업체의 일은 관리자가 대신한다.
   const onBehalf = role === "admin" ? " 대행" : "";
   return (
     <div className="flex flex-col items-stretch gap-3 @lg:items-start print:hidden">
+      {waiting && <Notice>이의 처리 중입니다. 관리자가 이의를 처리한 뒤에 지급할 수 있습니다.</Notice>}
       {/* 남은 금액이 바뀌면 입력을 새로 시작한다. */}
-      {actions.includes("settlement.pay") && <PayForm key={`pay-${remaining}`} id={s.id} remaining={remaining} disputed={s.disputedBy !== null} />}
+      {actions.includes("settlement.pay") && <PayForm key={`pay-${remaining}`} id={s.id} remaining={remaining} />}
       {actions.includes("settlement.receive") && (
         <CommandButton role={role} action="settlement.receive" input={{ id: s.id }}>
           {`수령 확인${onBehalf}`}

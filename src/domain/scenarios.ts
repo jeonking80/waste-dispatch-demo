@@ -9,7 +9,7 @@ export const BOARD = [
 ] as const satisfies { pane: Pane; title: string; accountId: string; home: string }[];
 
 export type ScenarioId = 1 | 2 | 3 | 4 | 5;
-type Who = (typeof BOARD)[number]["title"] | "보드";
+type Who = (typeof BOARD)[number]["title"] | "배출자·기사" | "보드";
 
 export interface Scenario {
   id: ScenarioId;
@@ -57,25 +57,24 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: 3,
-    title: "위치 이상과 보완 요청",
+    title: "위치 이탈과 관리자 검수",
     ready: `기사 01이 ${order}을 운행하고 있다.`,
     steps: [
-      ["기사", "'완료 보고'를 누르고 '하차지에서 벗어남', '하차 사진', '계량표'를 고른 뒤 '완료 보고'를 누른다.", "dispatch.report"],
-      ["관리자", "기사 01의 보고에서 '보완 요청'을 누르고, '위치 다시 확인 필요'를 골라 확정한다.", "dispatch.requestRework"],
-      ["기사", "'다시 보고'를 누르고, '하차 사진'과 '계량표'를 고른 뒤 '완료 보고'를 누른다.", "dispatch.report"],
-      ["배출자", "1차와 2차 보고를 견주어 보고 '완료 확인'을 누른다.", "dispatch.confirm"],
+      ["기사", "'완료 보고'를 누르고 '하차지에서 벗어남', '하차 사진', '계량표'를 고른 뒤 '완료 보고'를 누른다. '확인 필요'가 된다.", "dispatch.report"],
+      ["관리자", "기사 01의 보고에서 증빙을 확인하고 '정상 처리'를 누른 뒤, '위치 오차로 판단함'을 골라 확정한다.", "dispatch.approve"],
+      ["배출자·기사", "기사가 하차지로 돌아가지 않아도 '확인 완료'가 되고, '정상 처리 · 위치 오차로 판단함'이 보인다."],
     ],
   },
   {
     id: 4,
-    title: "일부 지급과 이의 조정",
+    title: "정산 이의와 원장 조정",
     ready: `기사 01이 마친 운행의 ${settlement}(250,000원)을 확정해 둔다.`,
     steps: [
-      ["배출자", "'지급할 금액'을 100000으로 바꾸고 '지급 입력'을 누른다.", "settlement.pay"],
-      ["기사", "'이의 제기'를 누르고, '물량이 다름'을 골라 확정한다.", "settlement.dispute"],
-      ["관리자", `'처리할 이의'의 ${settlement}에서 '금액 조정'을 고르고, 230000을 입력해 '이의 처리'를 누른다.`, "settlement.resolve"],
-      ["배출자", "정산 내역에 조정 항목 -20,000원이 보인다. 남은 130,000원을 '지급 입력'한다.", "settlement.pay"],
-      ["기사", "'수령 확인'을 누른다. '정산 완료'가 된다.", "settlement.receive"],
+      ["배출자", "확정된 운송료 전액을 '250,000원 지급 입력'을 눌러 지급한다.", "settlement.pay"],
+      ["기사", "현장에서 물량이 늘어 '이의 제기'를 누르고, '물량이 다름'을 골라 확정한다. 처리될 때까지 수령을 확인할 수 없다.", "settlement.dispute"],
+      ["관리자", `'처리할 이의'의 ${settlement}에서 '금액 조정'을 고르고, 270000을 입력해 '이의 처리'를 누른다.`, "settlement.resolve"],
+      ["배출자", "정산 내역에서 조정 항목 +20,000원을 확인하고, '20,000원 지급 입력'을 누른다.", "settlement.pay"],
+      ["기사", "'수령 확인'을 누른다. 모두 270,000원으로 '정산 완료'가 된다.", "settlement.receive"],
     ],
   },
   {

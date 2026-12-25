@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { setClock } from "@/server/clock";
+import { allowedActions } from "@/server/commands/transition";
 import { resetDb } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
 import { findDriverAccount, listAccountReviews, listActivity, listApplicants, listLedger, listPayments, listSettlements } from "@/server/queries";
@@ -11,7 +12,56 @@ export function settlementContract(name: string, open: () => Promise<Db>, { roun
   describe(`정산과 심사: ${name}`, () => {
     const { db, send, order, offered, settled, settlementOf, pay, dispute, resolve, noticesOf } = flowSetup(open);
 
-    test("시나리오 4: 일부 지급 뒤 이의를 내면 조정 항목을 더하고, 잔액을 지급하면 정산이 끝난다", async () => {
+    test("시나리오 4: 모두 지급한 뒤 이의를 내면 원장에 추가 금액을 더하고, 늘어난 잔액을 지급하면 정산이 끝난다", async () => {
+      const me = driver("01");
+      const id = await settled(me);
+      expect(await pay(id, 250_000)).toBe("AWAITING_RECEIPT");
+      await dispute(me, id, "WRONG_QUANTITY");
+      await expect(send(me, "settlement.receive", { id })).rejects.toMatchObject({ code: "BLOCKED" });
+      expect(await resolve(id, "AMOUNT_CORRECTED", { amount: 20_000 })).toBe("PARTIAL");
+      expect(await settlementOf(id)).toMatchObject({ total: 270_000, paid: 250_000, disputedBy: null });
+      expect(await listLedger(db, id)).toMatchObject([{ kind: "FARE", amount: 250_000 }, { kind: "ADJUSTMENT", amount: 20_000, reason: "WRONG_QUANTITY" }]);
+      await expect(pay(id, 20_001)).rejects.toMatchObject({ code: "INVALID" });
+      expect(await pay(id, 20_000)).toBe("AWAITING_RECEIPT");
+      await send(me, "settlement.receive", { id });
+      expect(await settlementOf(id)).toMatchObject({ status: "COMPLETED", total: 270_000, paid: 270_000 });
+      await reconcile(db);
+    });
+
+    test("이의를 처리하는 동안에는 지급할 수 없고, 처리하면 다시 지급할 수 있다", async () => {
+      const me = driver("01");
+      const id = await settled(me);
+      const canPay = async () => (await allowedActions(db, shipper("a"), "settlement", id)).includes("settlement.pay");
+      for (const paid of [0, 100_000]) {
+        if (paid) await pay(id, paid);
+        expect(await canPay()).toBe(true);
+        await dispute(me, id, "WRONG_QUANTITY");
+        expect(await canPay()).toBe(false);
+        // 잔액을 넘는 금액이어도 이의가 먼저 막는다. 막힌 지급은 아무것도 남기지 않는다.
+        for (const amount of [1, 250_000 - paid, 900_000]) await expect(pay(id, amount)).rejects.toMatchObject({ code: "BLOCKED", message: "이의를 처리한 뒤에 지급할 수 있습니다." });
+        expect(await settlementOf(id)).toMatchObject({ total: 250_000, paid, disputedBy: "기사 01" });
+        await resolve(id, "NO_GROUND");
+      }
+      // 처리하기 전에 다 지급해 버릴 수 없으므로 감액 조정이 막히지 않는다.
+      await dispute(me, id, "WRONG_QUANTITY");
+      expect(await resolve(id, "AMOUNT_CORRECTED", { amount: -20_000 })).toBe("PARTIAL");
+      expect(await pay(id, 130_000)).toBe("AWAITING_RECEIPT");
+      await reconcile(db);
+    });
+
+    test("이의 제기와 지급이 겹치면 지급은 먼저 끝나거나 막히고, 이의는 늘 남는다", { timeout: 60_000 }, async () => {
+      const me = driver("01");
+      for (let round = 0; round < rounds; round++) {
+        const id = await settled(me);
+        const [paying, disputing] = await Promise.allSettled([pay(id, 250_000), dispute(me, id)]);
+        expect(disputing.status, `${round}판`).toBe("fulfilled");
+        if (paying.status === "rejected") expect(paying.reason).toMatchObject({ code: "BLOCKED" });
+        expect(await settlementOf(id), `${round}판`).toMatchObject({ paid: paying.status === "fulfilled" ? 250_000 : 0, disputedBy: "기사 01" });
+        await reconcile(db, `${round}판`);
+      }
+    });
+
+    test("일부 지급 뒤 이의를 내면 조정 항목으로 감액하고, 잔액을 지급하면 정산이 끝난다", async () => {
       const me = driver("01");
       const id = await settled(me);
       expect(await pay(id, 100_000)).toBe("PARTIAL");

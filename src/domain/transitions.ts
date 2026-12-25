@@ -134,6 +134,7 @@ export const RULES = {
     from: ["UNPAID", "PARTIAL"],
     to: ["PARTIAL", "AWAITING_RECEIPT"],
     by: { shipper: "own" },
+    guard: (f) => (f.disputed ? "이의를 처리한 뒤에 지급할 수 있습니다." : null),
   }),
   "settlement.receive": rule("settlement", {
     label: "수령 확인",
