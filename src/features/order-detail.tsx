@@ -51,6 +51,8 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
   const dispatch = (await listDispatches(db, actor, order.orderId)).find((d) => d.offerId === offer.id);
   const reports = (await listReports(db, actor, order.orderId)).filter((r) => r.dispatchId === dispatch?.id);
   const cause = dispatch && causeOf(dispatch);
+  // 관리자가 문제없다고 확인한 것은 주의가 아니라 안내로 보여 준다.
+  const cleared = dispatch?.lastAction === "dispatch.approve" || dispatch?.lastAction === "dispatch.confirmFor";
   const actions = dispatch
     ? await allowedActions(db, actor, "dispatch", dispatch.id)
     : await allowedActions(db, actor, "offer", offer.id);
@@ -70,7 +72,7 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
           <DispatchSteps status={dispatch.status} />
         </div>
       )}
-      {cause && <Notice>{cause}</Notice>}
+      {cause && <Notice tone={cleared ? "info" : "attention"}>{cause}</Notice>}
       <Section title="작업 내용" panel>
         <JobFacts job={order} extra={facts} />
         <Reports reports={reports} />

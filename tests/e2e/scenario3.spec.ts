@@ -16,6 +16,13 @@ async function startRun(page: Page): Promise<[FrameLocator, FrameLocator, FrameL
   return [shipper, driver, admin];
 }
 
+/** 기사 화면 위쪽의 안내. info는 파란 안내, attention은 노란 주의다. */
+async function expectNotice(driver: FrameLocator, tone: "info" | "attention", text: string) {
+  const [shown, other] = tone === "info" ? [".bg-active", ".bg-attention"] : [".bg-attention", ".bg-active"];
+  await expect(driver.locator(shown, { hasText: text })).toBeVisible();
+  await expect(driver.locator(other, { hasText: text })).toHaveCount(0);
+}
+
 /** 사유를 고르고 확정한다. */
 async function confirm(pane: FrameLocator, label: string, reason: string) {
   await pane.getByRole("button", { name: label, exact: true }).click();
@@ -46,6 +53,7 @@ test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면
     await expect(pane.getByText("정상 처리 · 위치 오차로 판단함").first()).toBeVisible();
     await expect(pane.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveCount(1);
   }
+  await expectNotice(driver, "info", "정상 처리 · 위치 오차로 판단함");
   await expect(driver.getByRole("link", { name: "다시 보고" })).toHaveCount(0);
 });
 
@@ -87,7 +95,7 @@ test("배출자가 이상을 신고하면 관리자가 보완을 요청하고, �
   await confirm(admin, "보완 요청", "계량표 필요");
   await expect(admin.getByText("확인할 완료 보고가 없습니다.")).toBeVisible();
 
-  await expect(driver.getByText("보완 요청 · 계량표 필요")).toBeVisible();
+  await expectNotice(driver, "attention", "보완 요청 · 계량표 필요");
   await driver.getByRole("link", { name: "다시 보고" }).click();
   await driver.getByLabel("하차 사진").check();
   await driver.getByLabel("계량표").check();
@@ -102,7 +110,7 @@ test("배출자가 이상을 신고하면 관리자가 정상 처리하고, 응�
   const [shipper, driver, admin] = await startRun(page);
   await asDriver(page, "dispatch.report", NORMAL);
   await confirm(shipper, "이상 신고", "물량이 다름");
-  await expect(driver.getByText("이상 신고 · 물량이 다름")).toBeVisible();
+  await expectNotice(driver, "attention", "이상 신고 · 물량이 다름");
   await admin.getByRole("link", { name: "검수", exact: true }).click();
   await expect(admin.getByRole("region", { name: "확인 필요" })).toContainText("이상 신고 · 물량이 다름");
   await confirm(admin, "정상 처리", "증빙으로 확인함");
@@ -116,6 +124,8 @@ test("배출자가 이상을 신고하면 관리자가 정상 처리하고, 응�
   await admin.getByRole("link", { name: "주문 2번 보기" }).click();
   await confirm(admin, "대리 확인", "배출자 응답 없음");
   await expect(admin.getByTestId("dispatch-status")).toHaveText("확인 완료");
+  await page.locator('iframe[title="기사"]').evaluate((frame: HTMLIFrameElement) => void (frame.src = "/pane/2/orders/2"));
+  await expectNotice(driver, "info", "대리 확인 · 배출자 응답 없음");
 });
 
 test("관리자가 회수하면 정산하지 않고 다른 기사에게 다시 제안하며, 검수 화면은 360px 폭에서 넘치지 않는다", async ({ page }) => {
@@ -125,7 +135,7 @@ test("관리자가 회수하면 정산하지 않고 다른 기사에게 다시 �
   await expect(admin.getByRole("list", { name: "완료 보고" })).toContainText("위치 확인 실패, 하차 사진 없음, 계량표 없음");
   await confirm(admin, "회수", "운반 불인정");
   await expect(driver.getByTestId("dispatch-status")).toHaveText("배차 취소");
-  await expect(driver.getByText("회수 · 운반 불인정")).toBeVisible();
+  await expectNotice(driver, "attention", "회수 · 운반 불인정");
   await expect(shipper.getByTestId("order-status")).toHaveText("모집 중");
   await admin.getByRole("link", { name: "정산", exact: true }).click();
   await expect(admin.getByText("정산을 확정할 배차가 없습니다.")).toBeVisible();
