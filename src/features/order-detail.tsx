@@ -12,7 +12,7 @@ import { DispatchSteps } from "./dispatch-steps";
 import { OfferActions } from "./driver-home";
 import { History } from "./history";
 import { JobFacts, jobTitle } from "./job";
-import { DispatchItem, OrderActions } from "./order-actions";
+import { DispatchItem, OrderActions, SettlementLink, settlementText } from "./order-actions";
 import { Seats } from "./order-card";
 import { Reports, causeOf } from "./reports";
 
@@ -56,10 +56,13 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
   const actions = dispatch
     ? await allowedActions(db, actor, "dispatch", dispatch.id)
     : await allowedActions(db, actor, "offer", offer.id);
+  // 소속 업체가 받는 정산은 기사가 열 수 없으므로 본인이 받을 때만 보여 준다.
+  const settlement = dispatch && dispatch.payee === dispatch.driver ? settlementText(dispatch) : null;
   const facts: [string, React.ReactNode][] = [
     ["배출자", order.shipper],
     ...(dispatch ? ([["차량", dispatch.vehicle]] as [string, string][]) : []),
     ...(dispatch && dispatch.payee !== dispatch.driver ? ([["운송료 수령", `${dispatch.payee} (${won(dispatch.fare)})`]] as [string, string][]) : []),
+    ...(settlement ? ([["정산", settlement]] as [string, string][]) : []),
   ];
   return (
     <Page
@@ -76,6 +79,7 @@ export async function DriverOrder({ db, actor, order }: { db: Db; actor: Actor; 
       <Section title="작업 내용" panel>
         <JobFacts job={order} extra={facts} />
         <Reports reports={reports} />
+        {settlement && <SettlementLink id={dispatch!.settlementId!} />}
       </Section>
       {!dispatch && actions.length > 0 && <OfferActions id={offer.id} accept={actions.includes("offer.accept")} decline={actions.includes("offer.decline")} />}
       {actions.includes("dispatch.start") && (

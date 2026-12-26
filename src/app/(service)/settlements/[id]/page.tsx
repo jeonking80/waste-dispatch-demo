@@ -33,6 +33,11 @@ export default async function Settlement({ params }: { params: Promise<{ id: str
 
       {dispute && <Notice>이의 처리 중입니다. {dispute}</Notice>}
       {s.accountChanged && account.role === "shipper" && <Notice className="print:hidden">받는 쪽의 계좌가 바뀌었습니다. 지급하기 전에 받을 계좌를 확인해 주세요.</Notice>}
+      {account.role === "shipper" && (s.status === "UNPAID" || s.status === "PARTIAL") && !dispute && (
+        <Notice tone="info" className="print:hidden">
+          지급 예정일({s.dueOn})까지 정산 장부에 유지되며, 송금 후 아래에서 바로 지급을 입력할 수 있습니다.
+        </Notice>
+      )}
 
       <div className={`${CARD} @container grid grid-cols-1 items-start gap-x-8 gap-y-6 print:rounded-none print:border-ink print:shadow-none @2xl:grid-cols-2`}>
         <Facts

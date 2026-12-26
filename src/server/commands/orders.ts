@@ -76,7 +76,7 @@ async function advance(context: Context, action: Extract<Action, "order.reopen" 
   return true;
 }
 
-/** 모든 배차가 끝났으면 주문을 종료한다. */
+/** 취소되지 않은 배차가 모두 정산까지 끝났으면 주문을 종료한다. */
 export const finishIfDone = (context: Context, id: number) => advance(context, "order.finish", id);
 
 /** 정원이 차서 마감된 주문에 빈자리가 생기면 다시 모집한다. */

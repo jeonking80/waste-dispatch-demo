@@ -231,7 +231,7 @@ export function settlementContract(name: string, open: () => Promise<Db>, { roun
       expect(await noticesOf(driver("12"))).toEqual(["가입이 반려됐습니다. 사유: 서류 부족"]);
     });
 
-    test("계좌 승인과 완료 확인(정산 확정), 지급, 이의 처리가 겹쳐도 '계좌 변경됨'이 빠지지 않는다", { timeout: 60_000 }, async () => {
+    test("계좌 승인과 완료 확인(정산 등록), 지급, 이의 처리가 겹쳐도 '계좌 변경됨'이 빠지지 않는다", { timeout: 60_000 }, async () => {
       const me = driver("01");
       for (let round = 0; round < rounds; round++) {
         const open = await settled(me);

@@ -166,7 +166,7 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
           const rows = await db.query<{ status: string; close_reason: string | null; upcoming: boolean; remaining: number; seats: number; live: number; unfinished: number; pending: number }>(
             `SELECT o.status, o.close_reason, o.starts_at > $1 AS upcoming, o.remaining_count AS remaining, o.required_count - o.remaining_count AS seats,
                     (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status <> 'CANCELLED')::int AS live,
-                    (SELECT count(*) FROM dispatches d WHERE d.order_id = o.id AND d.status NOT IN ('CANCELLED', 'SETTLED'))::int AS unfinished,
+                    (SELECT count(*) FROM dispatches d LEFT JOIN settlements s ON s.dispatch_id = d.id WHERE d.order_id = o.id AND d.status <> 'CANCELLED' AND s.status IS DISTINCT FROM 'COMPLETED')::int AS unfinished,
                     (SELECT count(*) FROM offers f WHERE f.order_id = o.id AND f.status = 'PENDING')::int AS pending
              FROM orders o`,
             [now()],

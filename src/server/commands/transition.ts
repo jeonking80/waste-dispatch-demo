@@ -57,9 +57,11 @@ async function load(tx: Queryable, entity: Entity, id: number, orderId: number):
     remaining_count: number;
     close_reason: CloseReason | null;
     dispatches: Status<"dispatch">[];
+    settlements: Status<"settlement">[];
   }>(
     `SELECT status, shipper_org_id, starts_at, remaining_count, close_reason,
-            ARRAY(SELECT d.status FROM dispatches d WHERE d.order_id = o.id) AS dispatches
+            ARRAY(SELECT d.status FROM dispatches d WHERE d.order_id = o.id) AS dispatches,
+            ARRAY(SELECT s.status FROM settlements s JOIN dispatches d ON d.id = s.dispatch_id WHERE d.order_id = o.id) AS settlements
      FROM orders o WHERE id = $1`,
     [orderId],
   );
@@ -71,6 +73,7 @@ async function load(tx: Queryable, entity: Entity, id: number, orderId: number):
     remaining: order!.remaining_count,
     closeReason: order!.close_reason,
     dispatches: order!.dispatches,
+    settlements: order!.settlements,
   };
   if (entity === "order") return { orderId, status: order!.status, facts };
 

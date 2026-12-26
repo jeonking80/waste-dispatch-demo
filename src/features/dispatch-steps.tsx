@@ -1,7 +1,7 @@
 import type { Status } from "@/domain/status";
 import { CheckIcon } from "@/ui/icons";
 
-const STEPS = ["배차 확정", "운행 중", "완료 보고", "정산 확정"];
+const STEPS = ["배차 확정", "운행 중", "완료 보고", "정산 등록"];
 
 /** 지금 와 있는 단계. 취소된 배차에는 단계가 없다. */
 const STEP_OF: Record<Exclude<Status<"dispatch">, "CANCELLED">, number> = {

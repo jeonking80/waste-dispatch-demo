@@ -11,6 +11,8 @@ export interface Facts extends Ownership {
   closeReason?: CloseReason | null;
   /** 주문에 딸린 모든 배차의 상태 */
   dispatches?: Status<"dispatch">[];
+  /** 주문에 딸린 모든 정산의 상태 */
+  settlements?: Status<"settlement">[];
   disputed?: boolean;
 }
 
@@ -38,6 +40,12 @@ const started = (f: Facts) => f.now.getTime() >= f.startsAt!.getTime();
 const beforeStart = (f: Facts) => (started(f) ? "운행 시작 시각이 지났습니다." : null);
 const canReopen = (f: Facts) => f.closeReason === "FULL" && f.remaining! > 0 && !started(f);
 const all = (f: Facts, ...allowed: Status<"dispatch">[]) => f.dispatches!.every((s) => allowed.includes(s));
+
+/** 취소되지 않은 배차가 모두 정산까지 끝났는지. 배차가 없거나 모두 취소됐으면 끝난 것이다. */
+function allPaid(f: Facts): boolean {
+  const settlements = f.settlements ?? [];
+  return all(f, "SETTLED", "CANCELLED") && f.dispatches!.filter((s) => s === "SETTLED").length === settlements.length && settlements.every((s) => s === "COMPLETED");
+}
 
 /** 빈자리를 채우는 제안과 수락에 똑같이 적용한다. */
 export function vacancyProblem(f: Facts): string | null {
@@ -87,7 +95,7 @@ export const RULES = {
     from: ["CLOSED"],
     to: ["DONE"],
     by: { system: "any" },
-    guard: (f) => (all(f, "SETTLED", "CANCELLED") && !canReopen(f) ? null : "아직 끝나지 않은 배차가 있습니다."),
+    guard: (f) => (!canReopen(f) && allPaid(f) ? null : "아직 정산이 끝나지 않은 배차가 있습니다."),
   }),
 
   "offer.accept": rule("offer", { label: "수락", from: ["PENDING"], to: ["ACCEPTED"], by: { driver: "own" }, guard: vacancyProblem }),
@@ -116,7 +124,7 @@ export const RULES = {
     to: ["REPORTED", "NEEDS_REVIEW"],
     by: { driver: "own" },
   }),
-  // 완료가 확인되면 바로 정산이 확정된다. 정산과 원장은 confirmAndSettle이 함께 만든다.
+  // 완료가 확인되면 바로 정산 장부에 등록된다. 정산과 원장은 confirmAndSettle이 함께 만든다.
   "dispatch.confirm": rule("dispatch", { label: "완료 확인", from: ["REPORTED"], to: ["SETTLED"], by: { shipper: "own" } }),
   "dispatch.flag": rule("dispatch", { label: "이상 신고", from: ["REPORTED"], to: ["NEEDS_REVIEW"], by: { shipper: "own" }, reason: "required" }),
   "dispatch.confirmFor": rule("dispatch", { label: "대리 확인", from: ["REPORTED"], to: ["SETTLED"], by: { admin: "any" }, reason: "required" }),

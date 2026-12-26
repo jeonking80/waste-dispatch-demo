@@ -30,7 +30,7 @@ async function confirm(pane: FrameLocator, label: string, reason: string) {
   await pane.getByRole("button", { name: `${label} 확정` }).click();
 }
 
-test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면 관리자가 정상 처리하고, 다시 보고하지 않아도 정산이 확정된다", async ({ page }) => {
+test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면 관리자가 정상 처리하고, 다시 보고하지 않아도 정산이 등록된다", async ({ page }) => {
   const [shipper, driver, admin] = await startRun(page);
   await driver.getByRole("link", { name: "완료 보고" }).click();
   await driver.getByLabel("하차지에서 벗어남 · 1,500m").check();
@@ -49,7 +49,7 @@ test("시나리오 3: 하차지에서 벗어나 보고해도 증빙이 있으면
   await expect(admin.getByText("확인할 완료 보고가 없습니다.")).toBeVisible();
 
   for (const pane of [shipper, driver]) {
-    await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 확정");
+    await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
     await expect(pane.getByText("정상 처리 · 위치 오차로 판단함").first()).toBeVisible();
     await expect(pane.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveCount(1);
   }
@@ -105,7 +105,7 @@ test("배출자가 이상을 신고하면 관리자가 보완을 요청하고, �
   await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
   await expect(shipper.getByRole("list", { name: "완료 보고" }).getByRole("listitem")).toHaveText([/1차 보고.*위치와 증빙 정상/, /2차 보고.*위치와 증빙 정상/]);
   await shipper.getByRole("button", { name: "완료 확인" }).click();
-  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 확정");
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
 });
 
 test("배출자가 이상을 신고하면 관리자가 정상 처리하고, 응답이 없는 보고는 관리자가 대신 확인한다", async ({ page }) => {
@@ -116,7 +116,7 @@ test("배출자가 이상을 신고하면 관리자가 정상 처리하고, 응�
   await admin.getByRole("link", { name: "검수", exact: true }).click();
   await expect(admin.getByRole("region", { name: "확인 필요" })).toContainText("이상 신고 · 물량이 다름");
   await confirm(admin, "정상 처리", "증빙으로 확인함");
-  await expect(shipper.getByTestId("dispatch-status")).toHaveText("정산 확정");
+  await expect(shipper.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
 
   await createOrder(page.request, { slot: 2 });
   await asDriver(page, "offer.accept", { id: 11 });
@@ -125,7 +125,10 @@ test("배출자가 이상을 신고하면 관리자가 정상 처리하고, 응�
   await admin.getByRole("link", { name: "주문", exact: true }).click();
   await admin.getByRole("link", { name: "주문 2번 보기" }).click();
   await confirm(admin, "대리 확인", "배출자 응답 없음");
-  await expect(admin.getByTestId("dispatch-status")).toHaveText("정산 확정");
+  await expect(admin.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
+  // 정산 1건 화면은 서비스 웹에만 있으므로 관리자에게는 링크 없이 글자로만 보여 준다.
+  await expect(admin.getByText("정산 2번 · 지급 대기")).toBeVisible();
+  await expect(admin.getByRole("link", { name: /정산 \d+번 보기/ })).toHaveCount(0);
   await page.locator('iframe[title="기사"]').evaluate((frame: HTMLIFrameElement) => void (frame.src = "/pane/2/orders/2"));
   await expectNotice(driver, "info", "대리 확인 · 배출자 응답 없음");
 });

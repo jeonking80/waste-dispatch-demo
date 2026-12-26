@@ -48,7 +48,7 @@ export async function seedSamples(tx: Queryable): Promise<void> {
   const accept = (at: Date, driver: string, from: Ref) => plan(at, () => acceptAs(context, driver, from.id));
   const then = (at: Date, who: string, action: CommandName, target: Ref | null, more: object = {}) =>
     plan(at, () => act(context, who, action, { ...(target && { id: target.id }), ...more }));
-  /** 수락부터 완료 확인까지 마쳐 확정된 정산. 운행일(date)에 모두 끝난다. */
+  /** 수락부터 완료 확인까지 마쳐 등록된 정산. 운행일(date)에 모두 끝난다. */
   const settled = (shipper: string, driver: string, from: Ref, date: number) => {
     const run = accept(day(date - 1, "09:25"), driver, from);
     then(day(date, "10:05"), driver, "dispatch.start", run);

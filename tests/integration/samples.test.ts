@@ -110,7 +110,7 @@ test("관리자 메뉴의 건수는 각 화면에서 처리할 일의 건수와 
   expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 2, members: 2 });
   expect(await countPending(db)).toEqual(await expected());
 
-  // 정상으로 확정된 정산은 관리자가 할 일을 늘리지 않는다.
+  // 정상으로 등록된 정산은 관리자가 할 일을 늘리지 않는다.
   const [silent] = await db.query<{ id: number }>("SELECT id FROM dispatches WHERE status = 'REPORTED' AND driver_id = 'driver-02'");
   await db.tx((tx) => act({ tx, emit: emitter(tx) }, "shipper-a", "dispatch.confirm", { id: silent!.id }));
   expect(await listSettlements(db, ADMIN, SCENARIO_SETTLEMENT)).toMatchObject([{ status: "UNPAID" }]);

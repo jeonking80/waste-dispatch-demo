@@ -54,8 +54,8 @@ export async function releaseDispatch(
 }
 
 /**
- * 완료를 확인하고 바로 정산을 확정한다. 배출자의 확인, 관리자의 대리 확인과 정상 처리가 모두 여기를 거친다.
- * 정산 1건과 운송료 원장을 만들고, 남은 배차가 없으면 주문을 종료한다. 주문을 먼저 잠그고 받는 쪽을 잠근다.
+ * 완료를 확인하고 바로 정산을 등록한다. 배출자의 확인, 관리자의 대리 확인과 정상 처리가 모두 여기를 거친다.
+ * 지급 대기인 정산 1건과 운송료 원장을 만든다. 주문은 수령을 확인해야 끝난다. 주문을 먼저 잠그고 받는 쪽을 잠근다.
  */
 export async function confirmAndSettle(
   context: Context,
@@ -65,7 +65,7 @@ export async function confirmAndSettle(
   reason: string | null,
 ): Promise<number> {
   const { tx } = context;
-  const { orderId } = await transition(context, { action, actor, id, reason });
+  await transition(context, { action, actor, id, reason });
   const [dispatch] = await tx.query<{ fare: number; driver_id: string; payee_org_id: string | null; payer: string; terms: number }>(
     `SELECT d.fare, d.driver_id, d.payee_org_id, o.shipper_org_id AS payer, g.payment_terms_days AS terms
      FROM dispatches d JOIN orders o ON o.id = d.order_id JOIN organizations g ON g.id = o.shipper_org_id WHERE d.id = $1`,
@@ -74,7 +74,7 @@ export async function confirmAndSettle(
   const { fare, driver_id, payee_org_id, payer, terms } = dispatch!;
   const at = now();
   const payee = { userId: payee_org_id ? null : driver_id, orgId: payee_org_id };
-  // 계좌가 바뀐 뒤 처음 확정하는 정산 1건에만 '계좌 변경됨'을 표시한다.
+  // 계좌가 바뀐 뒤 처음 등록하는 정산 1건에만 '계좌 변경됨'을 표시한다.
   await lockPayee(tx, payee);
   const [changed] = await tx.query(
     `UPDATE payout_accounts SET warn_next_settlement = false WHERE ${OF_PAYEE} AND status = 'ACTIVE' AND warn_next_settlement RETURNING id`,
@@ -92,6 +92,5 @@ export async function confirmAndSettle(
     actor.id,
     at,
   ]);
-  await finishIfDone(context, orderId);
   return settlement!.id;
 }

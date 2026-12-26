@@ -22,7 +22,7 @@ const TONE_OF: Partial<Record<string, keyof typeof TONES>> = {
   "dispatch.REPORTED": "attention",
   "dispatch.NEEDS_REVIEW": "attention",
   "dispatch.REWORK": "attention",
-  "dispatch.SETTLED": "done",
+  "dispatch.SETTLED": "active",
   "settlement.UNPAID": "attention",
   "settlement.PARTIAL": "attention",
   "settlement.AWAITING_RECEIPT": "active",

@@ -58,8 +58,9 @@ test("시연 보드에서 시나리오 5개를 안내 순서대로 이어서 시
     await driver.getByRole("button", { name: "운행 시작" }).click();
     await report(driver, "완료 보고");
     await shipper.getByRole("button", { name: "완료 확인" }).click();
-    await expect(shipper.getByTestId("dispatch-status")).toHaveText("정산 확정");
+    await expect(shipper.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
     await expect(region(admin, "지급·수령 현황")).toContainText("정산 6번");
+    await expect(shipper.getByTestId("order-status")).toHaveText("모집 마감");
     await shipper.getByRole("link", { name: "지급할 정산" }).click();
     await shipper.getByRole("link", { name: "정산 6번 보기" }).click();
     await shipper.getByRole("button", { name: /지급 입력$/ }).click();
@@ -69,6 +70,8 @@ test("시연 보드에서 시나리오 5개를 안내 순서대로 이어서 시
     for (const pane of [shipper, driver]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");
     await expect(shipper.getByText("받을 계좌")).toHaveCount(0); // 끝난 정산에는 지금 계좌를 보여 주지 않는다.
     await expect(region(admin, "정산 완료")).toContainText("정산 6번");
+    await shipper.getByRole("link", { name: "주문 15번 보기" }).click();
+    await expect(shipper.getByTestId("order-status")).toHaveText("종료");
   });
 
   await test.step("2. 거절과 재배정", async () => {
@@ -97,7 +100,7 @@ test("시연 보드에서 시나리오 5개를 안내 순서대로 이어서 시
     // 보기만 하는 마지막 순서로 자막이 넘어간다.
     await expect(page.getByTestId("studio-caption")).toContainText("3/3 배출자·기사");
     for (const pane of [shipper, driver]) {
-      await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 확정");
+      await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
       await expect(pane.getByText("정상 처리 · 위치 오차로 판단함").first()).toBeVisible();
     }
   });

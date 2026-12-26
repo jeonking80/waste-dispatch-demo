@@ -8,7 +8,7 @@ export const STATUS_LABELS = {
     REPORTED: "확인 대기",
     NEEDS_REVIEW: "확인 필요",
     REWORK: "보완 요청",
-    SETTLED: "정산 확정",
+    SETTLED: "정산 등록됨",
     CANCELLED: "배차 취소",
   },
   settlement: { UNPAID: "지급 대기", PARTIAL: "일부 지급", AWAITING_RECEIPT: "수령 확인 대기", COMPLETED: "정산 완료" },

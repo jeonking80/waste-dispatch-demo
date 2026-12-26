@@ -39,23 +39,29 @@ test("시나리오 1: 주문 등록부터 수령 확인까지 세 화면이 새�
   await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
 
   await shipper.getByRole("button", { name: "완료 확인" }).click();
-  // 관리자가 누르지 않아도 바로 정산이 확정된다.
-  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 확정");
-  await expect(driver.getByRole("list", { name: "진행 단계" }).getByRole("listitem")).toHaveText(["배차 확정 끝남", "운행 중 끝남", "완료 보고 끝남", "정산 확정 끝남"]);
-  await expect(shipper.getByTestId("order-status")).toHaveText("종료");
+  // 관리자가 누르지 않아도 바로 정산이 등록된다.
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
+  await expect(driver.getByRole("list", { name: "진행 단계" }).getByRole("listitem")).toHaveText(["배차 확정 끝남", "운행 중 끝남", "완료 보고 끝남", "정산 등록 끝남"]);
+  // 지급하기 전이므로 주문은 아직 끝나지 않는다.
+  await expect(shipper.getByTestId("order-status")).toHaveText("모집 마감");
+  for (const pane of [shipper, driver]) await expect(pane.getByText("정산 1번 · 지급 대기")).toBeVisible();
   await expect(admin.getByTestId("settlement-status")).toHaveText("지급 대기");
 
-  await driver.getByRole("link", { name: "받을 정산" }).click();
   await driver.getByRole("link", { name: "정산 1번 보기" }).click();
   await expect(driver.getByTestId("settlement-status")).toHaveText("지급 대기");
-  await shipper.getByRole("link", { name: "지급할 정산" }).click();
+  await expect(driver.getByText("까지 정산 장부에 유지되며")).toHaveCount(0);
   await shipper.getByRole("link", { name: "정산 1번 보기" }).click();
+  const notice = shipper.getByText(/지급 예정일\(\d{4}-\d{2}-\d{2}\)까지 정산 장부에 유지되며, 송금 후 아래에서 바로 지급을 입력할 수 있습니다\./);
+  await expect(notice).toBeVisible();
   await shipper.getByRole("button", { name: "320,000원 지급 입력" }).click();
   await expect(driver.getByTestId("settlement-status")).toHaveText("수령 확인 대기");
+  await expect(notice).toHaveCount(0);
   await driver.getByRole("button", { name: "수령 확인" }).click();
   for (const pane of [shipper, admin]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");
 
   await shipper.getByRole("link", { name: "주문 1번 보기" }).click();
+  await expect(shipper.getByTestId("order-status")).toHaveText("종료");
+  await expect(shipper.getByText("정산 1번 · 정산 완료")).toBeVisible();
   await expect(shipper.getByRole("region", { name: "진행 기록" }).getByRole("listitem")).toHaveCount(9);
   for (const frame of frames) expect(await frame.evaluate(() => document.documentElement.dataset.opened)).toBe("once");
 });

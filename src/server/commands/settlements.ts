@@ -8,6 +8,7 @@ import type { Queryable } from "../db/types";
 import { traceHeadline } from "../demo/trace";
 import { OF_PAYEE, lockPayee, noteAccountChanged } from "./accounts";
 import { CommandError } from "./error";
+import { finishIfDone } from "./orders";
 import type { Context } from "./perform";
 import { transition } from "./transition";
 
@@ -42,6 +43,13 @@ export async function paySettlement(context: Context, actor: Actor, id: number, 
       return statusForBalance({ total: balance.total, paid: balance.paid + amount });
     },
   });
+  return to;
+}
+
+/** 수령을 확인해 정산을 끝낸다. 주문의 모든 정산이 끝났으면 주문도 종료한다. 이미 잠근 주문만 바꾼다. */
+export async function receiveSettlement(context: Context, actor: Actor, id: number): Promise<Status> {
+  const { orderId, to } = await transition(context, { action: "settlement.receive", actor, id });
+  await finishIfDone(context, orderId);
   return to;
 }
 

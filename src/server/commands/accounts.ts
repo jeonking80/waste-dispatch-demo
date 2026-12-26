@@ -14,7 +14,7 @@ export type Payee = NonNullable<Ownership["payee"]>;
 export const OF_PAYEE = "payee_user_id IS NOT DISTINCT FROM $1 AND payee_org_id IS NOT DISTINCT FROM $2";
 
 /**
- * 받는 쪽을 잠근다. 정산 확정, 지급, 이의 처리, 계좌 변경은 모두 이 잠금을 거치므로 쓰는 계좌와 '계좌 변경됨' 표시가 어긋나지 않는다.
+ * 받는 쪽을 잠근다. 정산 등록, 지급, 이의 처리, 계좌 변경은 모두 이 잠금을 거치므로 쓰는 계좌와 '계좌 변경됨' 표시가 어긋나지 않는다.
  * 주문도 잠그는 일은 늘 주문을 먼저 잠근다. 계좌 변경은 주문을 잠그지 않으므로 서로 기다리다 멈추지 않는다.
  */
 export async function lockPayee(tx: Queryable, { userId, orgId }: Payee): Promise<void> {
@@ -49,7 +49,7 @@ export async function noteAccountChanged({ tx, emit }: Context, actor: Actor, se
   await noticeShippers(tx, payer, orderId, "받는 쪽의 계좌가 바뀌었습니다. 지급하기 전에 확인해 주세요.");
 }
 
-/** 새 계좌를 쓰기 시작한다. 잔액이 남은 정산과 다음에 처음 확정될 정산에 '계좌 변경됨'을 표시하고, 내는 쪽에 알린다. */
+/** 새 계좌를 쓰기 시작한다. 잔액이 남은 정산과 다음에 처음 등록될 정산에 '계좌 변경됨'을 표시하고, 내는 쪽에 알린다. */
 async function switchAccount(context: Context, actor: Actor, payee: Payee, accountId: number): Promise<void> {
   const { tx } = context;
   const params = [payee.userId, payee.orgId];

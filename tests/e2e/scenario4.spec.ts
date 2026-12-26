@@ -3,7 +3,7 @@ import { command, createOrder, expectAccount, openBoard } from "./helpers";
 
 const service = (page: Page, pane: 1 | 2, action: string, data: object) => command(page.request, `/pane/${pane}/api/service/commands/${action}`, data);
 
-/** 완료를 확인해 정산이 확정된 운행 1건을 만든다. offerId는 2번 칸에 로그인한 기사가 받은 제안이다. */
+/** 완료를 확인해 정산이 등록된 운행 1건을 만든다. offerId는 2번 칸에 로그인한 기사가 받은 제안이다. */
 async function settle(page: Page, id: number, offerId: number) {
   await createOrder(page.request);
   for (const [action, data] of [["offer.accept", { id: offerId }], ["dispatch.start", { id }], ["dispatch.report", { id, location: "ARRIVED", evidence: ["PHOTO", "TICKET"] }]] as const) {
@@ -111,6 +111,10 @@ test("지급 기록을 취소하면 다시 지급하고, 소속 업체가 받는
   await driver.getByRole("combobox", { name: "계정" }).selectOption({ label: "기사 08" });
   await expectAccount(driver, "기사 08");
   await settle(page, 1, 8);
+  // 소속 업체가 받는 정산은 기사가 열 수 없으므로 주문 상세에도 정산을 보여 주지 않는다.
+  await page.locator('iframe[title="기사"]').evaluate((frame: HTMLIFrameElement) => void (frame.src = "/pane/2/orders/1"));
+  await expect(driver.getByTestId("dispatch-status")).toHaveText("정산 등록됨");
+  await expect(driver.getByText(/정산 1번/)).toHaveCount(0);
   await driver.getByRole("link", { name: "받을 정산" }).click();
   await expect(driver.getByText("운송료는 소속 업체 가운수(가상)에서 받습니다.")).toBeVisible();
   await expect(row(driver, "미정산")).toContainText("0건");
@@ -130,6 +134,8 @@ test("지급 기록을 취소하면 다시 지급하고, 소속 업체가 받는
   await shipper.getByRole("button", { name: "250,000원 지급 입력" }).click();
   await manager.getByRole("button", { name: "수령 확인 대행" }).click();
   await expect(shipper.getByTestId("settlement-status")).toHaveText("정산 완료");
+  await shipper.getByRole("link", { name: "주문 1번 보기" }).click();
+  await expect(shipper.getByTestId("order-status")).toHaveText("종료");
 });
 
 test("계좌와 회원 심사 결과가 당사자 화면에 바로 보이고, 바뀐 계좌는 배출자에게 알린다", async ({ page }) => {

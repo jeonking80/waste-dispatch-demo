@@ -74,6 +74,9 @@ export interface DispatchSummary extends Job {
   /** 마지막 행동과 그 사유. 확인이 필요한 이유나 취소된 이유를 보여 줄 때 쓴다. */
   lastAction: Action | null;
   lastReason: string | null;
+  /** 완료를 확인하면 생기는 정산. 그 전에는 없다. */
+  settlementId: number | null;
+  settlementStatus: Status<"settlement"> | null;
 }
 
 /** 주문을 주면 그 주문의 배차만 돌려준다. */
@@ -82,10 +85,12 @@ export function listDispatches(db: Queryable, actor: Actor, orderId: number | nu
   return db.query(
     `SELECT ${JOB}, d.id, d.status, u.name AS driver, d.vehicle_id AS vehicle, d.offer_id AS "offerId", coalesce(p.name, u.name) AS payee,
        (SELECT ru.name FROM dispatches r JOIN users ru ON ru.id = r.driver_id WHERE r.id = d.replaces_id) AS replaced,
-       e.action AS "lastAction", e.reason AS "lastReason"
+       e.action AS "lastAction", e.reason AS "lastReason",
+       s.id AS "settlementId", s.status AS "settlementStatus"
      FROM ${JOB_FROM} JOIN dispatches d ON d.order_id = o.id JOIN users u ON u.id = d.driver_id
        LEFT JOIN LATERAL (SELECT action, reason FROM events WHERE order_id = o.id AND entity = 'dispatch' AND entity_id = d.id::text ORDER BY id DESC LIMIT 1) e ON true
        LEFT JOIN organizations p ON p.id = d.payee_org_id
+       LEFT JOIN settlements s ON s.dispatch_id = d.id
      WHERE ${sql} AND ($2::int IS NULL OR o.id = $2) ORDER BY o.starts_at, d.id`,
     [key, orderId],
   );

@@ -1,8 +1,12 @@
 import type { Role } from "@/domain/actor";
+import { STATUS_LABELS } from "@/domain/status";
 import type { Action } from "@/domain/transitions";
 import type { DispatchSummary, OrderSummary, ReportSummary } from "@/server/queries";
 import { ConfirmCommand } from "@/ui/confirm-command";
+import { NextIcon } from "@/ui/icons";
+import { PaneLink } from "@/ui/pane";
 import { Card, CardHead, Facts, StatusBadge } from "@/ui/parts";
+import { LINK } from "@/ui/styles";
 import { DispatchActions } from "./dispatch-actions";
 import { Reports, causeOf } from "./reports";
 
@@ -33,9 +37,21 @@ export function OrderActions({ order, role, actions }: { order: OrderSummary; ro
   );
 }
 
+/** 완료를 확인한 배차의 정산. 예: 정산 6번 · 지급 대기 */
+export const settlementText = (d: DispatchSummary): string | null =>
+  d.status === "SETTLED" && d.settlementId ? `정산 ${d.settlementId}번 · ${STATUS_LABELS.settlement[d.settlementStatus!]}` : null;
+
+export const SettlementLink = ({ id }: { id: number }) => (
+  <PaneLink className={LINK} href={`/settlements/${id}`}>
+    정산 {id}번 보기
+    <NextIcon className="size-4" />
+  </PaneLink>
+);
+
 /** 주문 상세의 배차 1건 */
 export function DispatchItem({ dispatch: d, reports, role, actions }: { dispatch: DispatchSummary; reports: ReportSummary[]; role: Role; actions: Action[] }) {
   const cause = causeOf(d);
+  const settlement = settlementText(d);
   return (
     <Card>
       <CardHead title={`${d.driver} · ${d.vehicle}`}>
@@ -45,9 +61,12 @@ export function DispatchItem({ dispatch: d, reports, role, actions }: { dispatch
         items={[
           ...(d.replaced ? ([["재배정", `취소된 ${d.replaced}의 배차를 대신함`]] as [string, string][]) : []),
           ...(cause ? ([["사유", cause]] as [string, string][]) : []),
+          ...(settlement ? ([["정산", settlement]] as [string, string][]) : []),
         ]}
       />
       <Reports reports={reports.filter((r) => r.dispatchId === d.id)} />
+      {/* 정산 1건 화면은 서비스 웹에만 있어 관리자에게는 글자로만 보여 준다. */}
+      {settlement && role === "shipper" && <SettlementLink id={d.settlementId!} />}
       <DispatchActions id={d.id} role={role} actions={actions} />
     </Card>
   );

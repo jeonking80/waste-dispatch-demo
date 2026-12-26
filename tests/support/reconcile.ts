@@ -5,8 +5,12 @@ import type { Db } from "@/server/db/types";
 export async function reconcile(db: Db, at = ""): Promise<void> {
   const wrong = async (name: string, sql: string) => expect(await db.query(sql), `${at} ${name}`).toEqual([]);
   await wrong(
-    "정산 확정된 배차마다 정산이 1건 있고, 나머지에는 없다",
+    "정산 등록된 배차마다 정산이 1건 있고, 나머지에는 없다",
     "SELECT d.id, d.status, count(s.id) FROM dispatches d LEFT JOIN settlements s ON s.dispatch_id = d.id GROUP BY d.id HAVING count(s.id) <> (d.status = 'SETTLED')::int",
+  );
+  await wrong(
+    "종료된 주문의 배차는 취소됐거나 정산이 끝났다",
+    "SELECT o.id, d.id AS dispatch, d.status, s.status AS settlement FROM orders o JOIN dispatches d ON d.order_id = o.id LEFT JOIN settlements s ON s.dispatch_id = d.id WHERE o.status = 'DONE' AND d.status <> 'CANCELLED' AND s.status IS DISTINCT FROM 'COMPLETED'",
   );
   const amounts = `SELECT s.id, s.status, d.fare, coalesce(l.total, 0) AS total, coalesce(l.fares, 0) AS fares, coalesce(l.adjusted, 0) AS adjusted, coalesce(p.paid, 0) AS paid,
       s.account_changed, s.payee_user_id, s.payee_org_id
@@ -14,7 +18,7 @@ export async function reconcile(db: Db, at = ""): Promise<void> {
     LEFT JOIN (SELECT settlement_id, sum(amount) AS total, sum(amount) FILTER (WHERE kind = 'FARE') AS fares, sum(amount) FILTER (WHERE kind = 'ADJUSTMENT') AS adjusted
                FROM ledger_entries GROUP BY 1) l ON l.settlement_id = s.id
     LEFT JOIN (SELECT settlement_id, sum(amount) AS paid FROM payments WHERE voided_at IS NULL GROUP BY 1) p ON p.settlement_id = s.id`;
-  await wrong("정산 금액은 확정 당시 운송료와 조정 금액의 합이다", `SELECT * FROM (${amounts}) x WHERE fares <> fare OR total <> fare + adjusted`);
+  await wrong("정산 금액은 등록 당시 운송료와 조정 금액의 합이다", `SELECT * FROM (${amounts}) x WHERE fares <> fare OR total <> fare + adjusted`);
   await wrong("정산 완료 건은 지급 합계가 정산 금액과 같다", `SELECT * FROM (${amounts}) x WHERE status = 'COMPLETED' AND paid <> total`);
   await wrong(
     "상태는 잔액과 맞는다",

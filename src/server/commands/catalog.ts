@@ -10,7 +10,7 @@ import { acceptOffer, declineOffer, nominate } from "./offers";
 import { cancelOrder, closeOrder, createOrder } from "./orders";
 import { readNotices, setBreak } from "./personal";
 import type { Context, Json } from "./perform";
-import { disputeSettlement, paySettlement, resolveDispute } from "./settlements";
+import { disputeSettlement, paySettlement, receiveSettlement, resolveDispute } from "./settlements";
 import { transition } from "./transition";
 
 type Body = Record<string, unknown>;
@@ -39,7 +39,7 @@ const simple =
   async (context, actor, body) =>
     (await transition(context, { action, actor, id: int(body.id), reason: reasonOf(body) })).to;
 
-/** 완료를 확인하고 정산까지 확정하는 행동. 정산 번호를 돌려준다. */
+/** 완료를 확인하고 정산까지 등록하는 행동. 정산 번호를 돌려준다. */
 const confirming =
   (action: Parameters<typeof confirmAndSettle>[1]): Handler =>
   (context, actor, body) =>
@@ -63,7 +63,7 @@ const SHARED = {
   "order.close": (context, actor, b) => closeOrder(context, actor, int(b.id)),
   "order.cancel": (context, actor, b) => cancelOrder(context, actor, int(b.id), reasonOf(b)),
   "dispatch.cancel": (context, actor, b) => releaseDispatch(context, "dispatch.cancel", actor, int(b.id), reasonOf(b)),
-  "settlement.receive": simple("settlement.receive"),
+  "settlement.receive": (context, actor, b) => receiveSettlement(context, actor, int(b.id)),
   "settlement.dispute": (context, actor, b) => disputeSettlement(context, actor, int(b.id), reasonOf(b)),
 } satisfies Partial<Record<CommandName, Handler>>;
 
