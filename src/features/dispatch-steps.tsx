@@ -1,7 +1,7 @@
 import type { Status } from "@/domain/status";
 import { CheckIcon } from "@/ui/icons";
 
-const STEPS = ["배차 확정", "운행 중", "완료 보고", "확인 완료", "정산 확정"];
+const STEPS = ["배차 확정", "운행 중", "완료 보고", "정산 확정"];
 
 /** 지금 와 있는 단계. 취소된 배차에는 단계가 없다. */
 const STEP_OF: Record<Exclude<Status<"dispatch">, "CANCELLED">, number> = {
@@ -10,8 +10,7 @@ const STEP_OF: Record<Exclude<Status<"dispatch">, "CANCELLED">, number> = {
   REPORTED: 2,
   NEEDS_REVIEW: 2,
   REWORK: 2,
-  VERIFIED: 3,
-  SETTLED: 4,
+  SETTLED: 3,
 };
 
 /** 배차가 어디까지 왔는지 */
@@ -20,7 +19,7 @@ export function DispatchSteps({ status }: { status: Status<"dispatch"> }) {
   const here = STEP_OF[status];
   const problem = status === "NEEDS_REVIEW" || status === "REWORK";
   return (
-    <ol className="isolate grid grid-cols-5" aria-label="진행 단계">
+    <ol className="isolate grid grid-cols-4" aria-label="진행 단계">
       {STEPS.map((step, i) => {
         const done = i < here || status === "SETTLED";
         const now = i === here && !done;

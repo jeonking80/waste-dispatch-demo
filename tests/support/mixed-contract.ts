@@ -59,7 +59,7 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
       await expireOrders(db);
       const NEXT: Record<string, [CommandName, Actor | "driver", object?]> = {
         CONFIRMED: ["dispatch.start", "driver"], IN_PROGRESS: ["dispatch.report", "driver", NORMAL], REWORK: ["dispatch.report", "driver", NORMAL],
-        REPORTED: ["dispatch.confirm", shipper("a")], NEEDS_REVIEW: ["dispatch.approve", ADMIN, { reason: "LOCATION_ERROR" }], VERIFIED: ["dispatch.settle", ADMIN],
+        REPORTED: ["dispatch.confirm", shipper("a")], NEEDS_REVIEW: ["dispatch.approve", ADMIN, { reason: "LOCATION_ERROR" }],
       };
       for (;;) {
         const left = await db.query<{ id: number; driver_id: string; status: string }>("SELECT id, driver_id, status FROM dispatches WHERE status NOT IN ('CANCELLED', 'SETTLED')");
@@ -88,22 +88,22 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
       for (let round = 0; round < 4; round++) {
         setClock(MORNING);
         await resetDb(db);
-        const verified: number[] = [];
+        const reported: number[] = [];
         for (const who of [driver("01"), driver("02"), driver("08", "carrier-1")]) {
           for (let i = 0; i < 2; i++) await settled(who);
-          for (let i = 0; i < 3; i++) verified.push(await settled(who, "VERIFIED"));
+          for (let i = 0; i < 3; i++) reported.push(await settled(who, "REPORTED"));
         }
         for (let step = 0; step < 15; step++) {
           const steps = await settlementSteps(pick);
           const chosen: [Actor, CommandName, object][] = Array.from({ length: 12 }, () => pick(steps)());
-          if (step % 3 === 0 && verified.length) chosen.push(...verified.splice(0, 2).map((id): [Actor, CommandName, object] => [ADMIN, "dispatch.settle", { id }]));
+          if (step % 3 === 0 && reported.length) chosen.push(...reported.splice(0, 2).map((id): [Actor, CommandName, object] => [shipper("a"), "dispatch.confirm", { id }]));
           const results = await Promise.allSettled(chosen.map(([who, action, body]) => send(who, action, body)));
           results.forEach((r, i) => (r.status === "rejected" ? expectRefusal(r.reason, chosen[i]![1]) : done.add(chosen[i]![1])));
           await reconcile(db, `${round}판 ${step}단계`);
         }
         await finishAll(`${round}판 마무리`);
       }
-      expect([...done].sort()).toEqual(["account.approve", "account.changeForOrg", "account.reject", "account.request", "dispatch.settle", "settlement.dispute", "settlement.pay", "settlement.receive", "settlement.resolve"]);
+      expect([...done].sort()).toEqual(["account.approve", "account.changeForOrg", "account.reject", "account.request", "dispatch.confirm", "settlement.dispute", "settlement.pay", "settlement.receive", "settlement.resolve"]);
     });
 
     test("모든 업무가 동시에 섞여도 자리 수, 상태, 정산이 어긋나지 않는다", { timeout: 90_000 }, async () => {
@@ -117,7 +117,6 @@ export function mixedContract(name: string, open: () => Promise<Db>) {
         REPORTED: [["dispatch.confirm", shipper("a")], ["dispatch.confirmFor", ADMIN, { reason: "NO_RESPONSE" }], ["dispatch.flag", shipper("a"), { reason: "WRONG_QUANTITY" }]],
         NEEDS_REVIEW: [["dispatch.approve", ADMIN, { reason: "LOCATION_ERROR" }], ["dispatch.requestRework", ADMIN, { reason: "PHOTO_MISSING" }], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
         REWORK: [["dispatch.report", "driver", NORMAL], ["dispatch.revoke", ADMIN, { reason: "NOT_ACCEPTED" }]],
-        VERIFIED: [["dispatch.settle", ADMIN]],
       };
       for (let round = 0; round < 12; round++) {
         setClock(MORNING);

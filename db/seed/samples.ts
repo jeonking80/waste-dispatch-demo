@@ -48,13 +48,12 @@ export async function seedSamples(tx: Queryable): Promise<void> {
   const accept = (at: Date, driver: string, from: Ref) => plan(at, () => acceptAs(context, driver, from.id));
   const then = (at: Date, who: string, action: CommandName, target: Ref | null, more: object = {}) =>
     plan(at, () => act(context, who, action, { ...(target && { id: target.id }), ...more }));
-  /** 수락부터 정산 확정까지 마친 정산. 운행일(date)에 모두 끝난다. */
+  /** 수락부터 완료 확인까지 마쳐 확정된 정산. 운행일(date)에 모두 끝난다. */
   const settled = (shipper: string, driver: string, from: Ref, date: number) => {
     const run = accept(day(date - 1, "09:25"), driver, from);
     then(day(date, "10:05"), driver, "dispatch.start", run);
     then(day(date, "11:50"), driver, "dispatch.report", run, NORMAL);
-    then(day(date, "15:10"), shipper, "dispatch.confirm", run);
-    return then(day(date, "17:20"), "admin-01", "dispatch.settle", run);
+    return then(day(date, "15:10"), shipper, "dispatch.confirm", run);
   };
 
   // 끝난 주문 5건: 정산 완료, 연체와 계좌 변경됨, 일부 지급, 수령 확인 대기(소속 업체), 이의 처리 중
@@ -82,11 +81,10 @@ export async function seedSamples(tx: Queryable): Promise<void> {
   const cancelled = order(day(-4, "10:30"), "shipper-b", "loading-03", "unloading-01", -1, 3, 270_000, { wasteType: "MIXED" });
   then(day(-3, "15:00"), "shipper-b", "order.cancel", cancelled, { reason: "SCHEDULE_CHANGED" });
 
-  // 정산 확정을 기다리는 배차
-  const verified = accept(day(-3, "11:20"), "driver-02", order(day(-3, "11:00"), "shipper-a", "loading-02", "unloading-02", -2, 2, 250_000, { wasteType: "ASPHALT" }));
-  then(day(-2, "10:02"), "driver-02", "dispatch.start", verified);
-  then(day(-2, "11:45"), "driver-02", "dispatch.report", verified, NORMAL);
-  then(day(-2, "14:30"), "shipper-a", "dispatch.confirm", verified);
+  // 배출자가 이틀째 확인하지 않아 관리자가 대신 확인할 수 있는 보고
+  const silent = accept(day(-3, "11:20"), "driver-02", order(day(-3, "11:00"), "shipper-a", "loading-02", "unloading-02", -2, 2, 250_000, { wasteType: "ASPHALT" }));
+  then(day(-2, "10:02"), "driver-02", "dispatch.start", silent);
+  then(day(-2, "11:45"), "driver-02", "dispatch.report", silent, NORMAL);
 
   // 확인이 필요한 보고와 보완을 요청한 보고
   const away = accept(day(-2, "09:50"), "driver-07", order(day(-2, "09:30"), "shipper-c", "loading-05", "unloading-01", -1, 1, 220_000, { wasteType: "WOOD" }));

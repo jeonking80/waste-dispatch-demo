@@ -40,8 +40,8 @@ function passing(action: Action, payee: Facts["payee"] = { userId: "d1", orgId: 
   return facts;
 }
 
-test("전이표에는 설계안의 행동 25개만 있다", () => {
-  expect(SPEC).toHaveLength(25);
+test("전이표에는 설계안의 행동 24개만 있다", () => {
+  expect(SPEC).toHaveLength(24);
   expect([...ACTIONS].sort()).toEqual(SPEC.map(([action]) => action).sort());
   for (const [action, , , to] of SPEC) expect([...ruleOf(action).to], action).toEqual(to);
 });
@@ -59,8 +59,8 @@ test("상태 × 행동 × 역할의 모든 조합에서 표에 있는 것만 통
     }
   }
   expect(wrong).toEqual([]);
-  // 상태는 '없음'을 포함해 주문 5, 제안 5, 배차 9, 정산 5
-  expect(checked).toBe((7 * 5 + 3 * 5 + 11 * 9 + 4 * 5) * Object.keys(ACTORS).length);
+  // 상태는 '없음'을 포함해 주문 5, 제안 5, 배차 8, 정산 5
+  expect(checked).toBe((7 * 5 + 3 * 5 + 10 * 8 + 4 * 5) * Object.keys(ACTORS).length);
 });
 
 test("소속 업체가 받는 정산은 기사가 아니라 관리자가 대신한다", () => {
@@ -88,9 +88,9 @@ describe("상태만으로 정할 수 없는 조건", () => {
     ["배차가 없는 주문은 취소할 수 있다", "order.cancel", "배출자", "OPEN", { dispatches: [] }, true],
     ["회수된 배차는 주문 취소를 막지 않는다", "order.cancel", "배출자", "OPEN", { dispatches: ["CANCELLED", "CONFIRMED"] }, true],
     ["운행 중이면 주문을 취소할 수 없다", "order.cancel", "배출자", "OPEN", { dispatches: ["CONFIRMED", "IN_PROGRESS"] }, false],
-    ["운행이 끝났어도 주문을 취소할 수 없다", "order.cancel", "관리자", "CLOSED", { dispatches: ["VERIFIED"] }, false],
+    ["운행이 끝났어도 주문을 취소할 수 없다", "order.cancel", "관리자", "CLOSED", { dispatches: ["SETTLED"] }, false],
     ["확정된 배차 없이 마감된 주문은 종료한다", "order.finish", "시스템", "CLOSED", { dispatches: [], remaining: 2, closeReason: "MANUAL" }, true],
-    ["끝나지 않은 배차가 있으면 종료하지 않는다", "order.finish", "시스템", "CLOSED", { dispatches: ["SETTLED", "VERIFIED"] }, false],
+    ["끝나지 않은 배차가 있으면 종료하지 않는다", "order.finish", "시스템", "CLOSED", { dispatches: ["SETTLED", "REPORTED"] }, false],
     ["다시 모집할 주문은 종료하지 않는다", "order.finish", "시스템", "CLOSED", { dispatches: ["CANCELLED"], remaining: 1 }, false],
     ["시작 시각이 지난 뒤 마지막 배차가 취소되면 종료한다", "order.finish", "시스템", "CLOSED", { dispatches: ["CANCELLED"], remaining: 1, startsAt: PAST }, true],
     ["마감된 주문은 수락할 수 없다", "offer.accept", "기사", "PENDING", { orderStatus: "CLOSED" }, false],

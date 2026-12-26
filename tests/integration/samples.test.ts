@@ -7,7 +7,9 @@ import { migrate } from "@/server/db/migrate";
 import { openPglite } from "@/server/db/pglite";
 import { resetDb, seedIfEmpty } from "@/server/db/reset";
 import type { Db } from "@/server/db/types";
+import { act } from "@/server/demo/act";
 import { rush, startScenario } from "@/server/demo/scenarios";
+import { emitter } from "@/server/events/bus";
 import { countPending, hasOrdersOn, listAccountReviews, listApplicants, listDispatches, listOrders, listSettlements } from "@/server/queries";
 import { expireOrders } from "@/server/sweep";
 import { seedSamples } from "../../db/seed/samples";
@@ -32,7 +34,7 @@ describe.each(["00:05", "08:00", "14:59", "23:55"])("한국 시각 %s에 켜도"
   test("주문 14건에 모든 상태와 표시가 1건 이상 있고, 기록과 금액이 맞는다", async () => {
     setClock(at);
     await resetDb(db, seedSamples);
-    expect(await count("orders")).toBe(14);
+    expect([await count("orders"), await count("settlements")]).toEqual([SCENARIO_ORDER - 1, SCENARIO_SETTLEMENT - 1]);
     for (const entity of Object.keys(STATUS_LABELS) as Entity[]) {
       const found = (await db.query<{ status: string }>(`SELECT DISTINCT status FROM ${TABLES[entity]}`)).map((r) => r.status);
       expect(found.sort(), entity).toEqual([...statusesOf(entity)].sort());
@@ -99,20 +101,23 @@ test("시각을 정해 실행하는 일은 동시에 처리하는 다른 일의 
 test("관리자 메뉴의 건수는 각 화면에서 처리할 일의 건수와 같고, 연체이면서 이의가 있는 정산은 한 번만 센다", async () => {
   setClock(new Date("2026-12-24T14:59:00+09:00"));
   await resetDb(db, seedSamples);
-  const expected = async () => {
-    const dispatches = await listDispatches(db, ADMIN);
-    return {
-      orders: (await listOrders(db, ADMIN)).filter((o) => o.delayed).length,
-      reviews: dispatches.filter((d) => d.status === "NEEDS_REVIEW").length,
-      settlements: dispatches.filter((d) => d.status === "VERIFIED").length + (await listSettlements(db, ADMIN)).filter((s) => s.overdue || s.disputedBy).length,
-      members: (await listApplicants(db)).length + (await listAccountReviews(db)).length,
-    };
-  };
-  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 3, members: 2 });
+  const expected = async () => ({
+    orders: (await listOrders(db, ADMIN)).filter((o) => o.delayed).length,
+    reviews: (await listDispatches(db, ADMIN)).filter((d) => d.status === "NEEDS_REVIEW").length,
+    settlements: (await listSettlements(db, ADMIN)).filter((s) => s.overdue || s.disputedBy).length,
+    members: (await listApplicants(db)).length + (await listAccountReviews(db)).length,
+  });
+  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 2, members: 2 });
   expect(await countPending(db)).toEqual(await expected());
+
+  // 정상으로 확정된 정산은 관리자가 할 일을 늘리지 않는다.
+  const [silent] = await db.query<{ id: number }>("SELECT id FROM dispatches WHERE status = 'REPORTED' AND driver_id = 'driver-02'");
+  await db.tx((tx) => act({ tx, emit: emitter(tx) }, "shipper-a", "dispatch.confirm", { id: silent!.id }));
+  expect(await listSettlements(db, ADMIN, SCENARIO_SETTLEMENT)).toMatchObject([{ status: "UNPAID" }]);
+  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 2, members: 2 });
 
   await db.query("UPDATE settlements SET disputed_at = now(), disputed_by = 'shipper-a', dispute_reason = 'WRONG_AMOUNT' WHERE id = (SELECT min(id) FROM settlements WHERE status = 'UNPAID' AND disputed_by IS NULL)");
   expect((await listSettlements(db, ADMIN)).some((s) => s.overdue && s.disputedBy)).toBe(true);
-  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 3, members: 2 });
+  expect(await countPending(db)).toEqual({ orders: 1, reviews: 1, settlements: 2, members: 2 });
   expect(await countPending(db)).toEqual(await expected());
 });

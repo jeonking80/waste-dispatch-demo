@@ -55,7 +55,7 @@ export function dbContract(name: string, open: () => Promise<Db>) {
           await addDispatch(db, "01", SLOT_10, "CONFIRMED");
           await addDispatch(db, "02", SLOT_08, "CONFIRMED");
           await addDispatch(db, "01", SLOT_08, "CANCELLED");
-          await addDispatch(db, "01", SLOT_08, "VERIFIED");
+          await addDispatch(db, "01", SLOT_08, "SETTLED");
         });
         test("취소된 배차를 되살려 겹치게 만들 수 없다", async () => {
           const id = await addDispatch(db, "01", SLOT_08, "CANCELLED");

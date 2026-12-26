@@ -8,7 +8,6 @@ export const STATUS_LABELS = {
     REPORTED: "확인 대기",
     NEEDS_REVIEW: "확인 필요",
     REWORK: "보완 요청",
-    VERIFIED: "확인 완료",
     SETTLED: "정산 확정",
     CANCELLED: "배차 취소",
   },

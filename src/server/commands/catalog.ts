@@ -4,7 +4,7 @@ import { EVIDENCE_LABELS, LOCATION_LABELS, type Evidence, type ReportLocation } 
 import type { CommandName } from "@/domain/activity";
 import type { Action } from "@/domain/transitions";
 import { changeOrgAccount, requestAccount, reviewAccount, reviewMember } from "./accounts";
-import { releaseDispatch, reportDispatch, settleDispatch } from "./dispatches";
+import { confirmAndSettle, releaseDispatch, reportDispatch } from "./dispatches";
 import { CommandError } from "./error";
 import { acceptOffer, declineOffer, nominate } from "./offers";
 import { cancelOrder, closeOrder, createOrder } from "./orders";
@@ -38,6 +38,12 @@ const simple =
   (action: Action): Handler =>
   async (context, actor, body) =>
     (await transition(context, { action, actor, id: int(body.id), reason: reasonOf(body) })).to;
+
+/** 완료를 확인하고 정산까지 확정하는 행동. 정산 번호를 돌려준다. */
+const confirming =
+  (action: Parameters<typeof confirmAndSettle>[1]): Handler =>
+  (context, actor, body) =>
+    confirmAndSettle(context, action, actor, int(body.id), reasonOf(body));
 
 const LOCATIONS = Object.keys(LOCATION_LABELS) as ReportLocation[];
 
@@ -73,7 +79,7 @@ export const COMMANDS: Record<Scope, Partial<Record<CommandName, Handler>>> = {
       if (!location || !Array.isArray(b.evidence) || !b.evidence.every((e) => typeof e === "string" && Object.hasOwn(EVIDENCE_LABELS, e))) throw invalid();
       return reportDispatch(context, actor, int(b.id), location, [...new Set(b.evidence as Evidence[])]);
     },
-    "dispatch.confirm": simple("dispatch.confirm"),
+    "dispatch.confirm": confirming("dispatch.confirm"),
     "dispatch.flag": simple("dispatch.flag"),
     "settlement.pay": (context, actor, b) => paySettlement(context, actor, int(b.id), int(b.amount)),
     "account.request": (context, actor) => requestAccount(context, actor),
@@ -85,10 +91,9 @@ export const COMMANDS: Record<Scope, Partial<Record<CommandName, Handler>>> = {
     ...SHARED,
     "order.reassign": (context, actor, b) => nominate(context, actor, int(b.id), text(b.driverId)),
     "dispatch.revoke": (context, actor, b) => releaseDispatch(context, "dispatch.revoke", actor, int(b.id), reasonOf(b)),
-    "dispatch.confirmFor": simple("dispatch.confirmFor"),
-    "dispatch.approve": simple("dispatch.approve"),
+    "dispatch.confirmFor": confirming("dispatch.confirmFor"),
+    "dispatch.approve": confirming("dispatch.approve"),
     "dispatch.requestRework": simple("dispatch.requestRework"),
-    "dispatch.settle": (context, actor, b) => settleDispatch(context, actor, int(b.id)),
     "settlement.resolve": (context, actor, b) =>
       resolveDispute(context, actor, int(b.id), { reason: reasonOf(b), amount: optionalInt(b.amount), paymentId: optionalInt(b.paymentId) }),
     "account.approve": (context, actor, b) => reviewAccount(context, "account.approve", actor, int(b.id)),

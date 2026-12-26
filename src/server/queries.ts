@@ -330,7 +330,7 @@ export interface Pending {
   orders: number;
   /** 확인 필요 */
   reviews: number;
-  /** 확정할 배차와 이의·연체 정산 */
+  /** 이의가 있거나 연체된 정산 */
   settlements: number;
   /** 회원과 계좌 심사 */
   members: number;
@@ -341,8 +341,7 @@ export async function countPending(db: Queryable): Promise<Pending> {
   const [row] = await db.query<Pending>(
     `SELECT (SELECT count(*) FROM orders o WHERE ${DELAYED}) AS orders,
             (SELECT count(*) FROM dispatches WHERE status = 'NEEDS_REVIEW') AS reviews,
-            (SELECT count(*) FROM dispatches WHERE status = 'VERIFIED')
-              + (SELECT count(*) FROM settlements s WHERE s.disputed_by IS NOT NULL OR (${overdueOn(1)})) AS settlements,
+            (SELECT count(*) FROM settlements s WHERE s.disputed_by IS NOT NULL OR (${overdueOn(1)})) AS settlements,
             (SELECT count(*) FROM users WHERE approval = 'PENDING') + (SELECT count(*) FROM payout_accounts WHERE status = 'REVIEW' AND payee_user_id IS NOT NULL) AS members`,
     [kstDate(now())],
   );

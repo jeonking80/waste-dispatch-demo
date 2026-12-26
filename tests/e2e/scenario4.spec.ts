@@ -2,19 +2,19 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { command, createOrder, expectAccount, openBoard } from "./helpers";
 
 const service = (page: Page, pane: 1 | 2, action: string, data: object) => command(page.request, `/pane/${pane}/api/service/commands/${action}`, data);
-const admin = (page: Page, action: string, data: object) => command(page.request, `/pane/3/api/admin/commands/${action}`, data);
 
-/** 정산 확정까지 마친 운행 1건을 만든다. offerId는 2번 칸에 로그인한 기사가 받은 제안이다. */
+/** 완료를 확인해 정산이 확정된 운행 1건을 만든다. offerId는 2번 칸에 로그인한 기사가 받은 제안이다. */
 async function settle(page: Page, id: number, offerId: number) {
   await createOrder(page.request);
   for (const [action, data] of [["offer.accept", { id: offerId }], ["dispatch.start", { id }], ["dispatch.report", { id, location: "ARRIVED", evidence: ["PHOTO", "TICKET"] }]] as const) {
     expect((await service(page, 2, action, data)).status(), action).toBe(200);
   }
   expect((await service(page, 1, "dispatch.confirm", { id })).status()).toBe(200);
-  expect((await admin(page, "dispatch.settle", { id })).status()).toBe(200);
 }
 
 async function start(page: Page): Promise<[FrameLocator, FrameLocator, FrameLocator]> {
+  // 칸이 화면보다 길면 스크롤 위치에 따라 기사 칸 아래의 메뉴가 화면 밖에 놓여 누를 수 없다.
+  await page.setViewportSize({ width: 1280, height: 900 });
   expect((await page.request.post("/api/demo/reset", { data: { samples: false } })).status()).toBe(200);
   return (await openBoard(page)) as [FrameLocator, FrameLocator, FrameLocator];
 }

@@ -60,7 +60,6 @@ stateDiagram-v2
   state "확인 대기" as REPORTED
   state "확인 필요" as NEEDS_REVIEW
   state "보완 요청" as REWORK
-  state "확인 완료" as VERIFIED
   state "정산 확정" as SETTLED
   state "배차 취소" as CANCELLED
   CONFIRMED --> IN_PROGRESS: 운행 시작
@@ -73,12 +72,11 @@ stateDiagram-v2
   IN_PROGRESS --> NEEDS_REVIEW: 완료 보고
   REWORK --> REPORTED: 완료 보고
   REWORK --> NEEDS_REVIEW: 완료 보고
-  REPORTED --> VERIFIED: 완료 확인
+  REPORTED --> SETTLED: 완료 확인
   REPORTED --> NEEDS_REVIEW: 이상 신고
-  REPORTED --> VERIFIED: 대리 확인
-  NEEDS_REVIEW --> VERIFIED: 정상 처리
+  REPORTED --> SETTLED: 대리 확인
+  NEEDS_REVIEW --> SETTLED: 정상 처리
   NEEDS_REVIEW --> REWORK: 보완 요청
-  VERIFIED --> SETTLED: 정산 확정
 ```
 
 | 지금 상태 | 누가 | 행동 | 다음 상태 | 사유 |
@@ -88,12 +86,11 @@ stateDiagram-v2
 | 배차 확정 | 시스템 | 주문 취소에 따른 취소 | 배차 취소 |  |
 | 운행 중, 확인 필요, 보완 요청 | 관리자 | 회수 | 배차 취소 | 필수 |
 | 운행 중, 보완 요청 | 기사 | 완료 보고 | 확인 대기 또는 확인 필요 |  |
-| 확인 대기 | 배출자 | 완료 확인 | 확인 완료 |  |
+| 확인 대기 | 배출자 | 완료 확인 | 정산 확정 |  |
 | 확인 대기 | 배출자 | 이상 신고 | 확인 필요 | 필수 |
-| 확인 대기 | 관리자 | 대리 확인 | 확인 완료 | 필수 |
-| 확인 필요 | 관리자 | 정상 처리 | 확인 완료 | 필수 |
+| 확인 대기 | 관리자 | 대리 확인 | 정산 확정 | 필수 |
+| 확인 필요 | 관리자 | 정상 처리 | 정산 확정 | 필수 |
 | 확인 필요 | 관리자 | 보완 요청 | 보완 요청 | 필수 |
-| 확인 완료 | 관리자 | 정산 확정 | 정산 확정 |  |
 
 ## 정산
 

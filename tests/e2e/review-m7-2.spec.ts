@@ -17,16 +17,16 @@ async function open(page: Page, id: number) {
 test("버튼을 누르면 서버가 한 일이 패널에 나타나고, 자막이 다음 순서로 넘어가며, 바뀐 칸에만 표시가 켜진다", async ({ page }) => {
   await open(page, 1);
   const caption = page.getByTestId("studio-caption");
-  await expect(caption).toContainText("1/8 배출자");
+  await expect(caption).toContainText("1/7 배출자");
   await expect(rows(page)).toHaveCount(1); // 준비한 내용 없이 초기화 알림만 있다.
   await expect(pane(page, "기사").getByRole("region", { name: "받은 제안", exact: true })).toBeVisible();
 
   await pane(page, "배출자").getByRole("button", { name: "주문 등록" }).click();
   await expect(page.getByTestId("live-2")).toBeVisible();
-  await expect(caption).toContainText("2/8 기사");
+  await expect(caption).toContainText("2/7 기사");
   await expect(page.getByTestId("live-2")).toHaveCount(0);
   await pane(page, "기사").getByRole("region", { name: "받은 제안", exact: true }).getByRole("button", { name: "수락" }).first().click();
-  await expect(caption).toContainText("3/8 기사");
+  await expect(caption).toContainText("3/7 기사");
 
   await expect(rows(page).first()).toContainText("API 200");
   await expect(rows(page).first()).toContainText("POST /api/service/commands/offer.accept");
@@ -50,7 +50,9 @@ test("막힌 요청의 실제 응답 상태가 남고, 종류별로 거를 수 �
   // 배출자가 제안을 수락하거나, 빈 주문을 보내거나, 로그인 없이 부른다.
   expect((await command(page.request, "/pane/1/api/service/commands/offer.accept", { id: 1 })).status()).toBe(403);
   expect((await command(page.request, "/pane/1/api/service/commands/order.create", {})).status()).toBe(422);
-  expect((await command(page.request, "/api/admin/commands/dispatch.settle", { id: 1 })).status()).toBe(401);
+  expect((await command(page.request, "/api/admin/commands/dispatch.approve", { id: 1 })).status()).toBe(401);
+  // 없앤 명령은 관리자로 불러도 없는 주소다.
+  expect((await command(page.request, "/pane/3/api/admin/commands/dispatch.settle", { id: 1 })).status()).toBe(404);
   const entries = await trace(page);
   for (const [status, actor] of [[403, "A건설(가상) · shipper"], [422, "A건설(가상) · shipper"], [401, undefined]] as const) {
     expect(entries.filter((e) => e.kind === "api" && e.httpStatus === status && e.actor === actor), String(status)).toHaveLength(1);

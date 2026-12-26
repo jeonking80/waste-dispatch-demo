@@ -116,10 +116,11 @@ export const RULES = {
     to: ["REPORTED", "NEEDS_REVIEW"],
     by: { driver: "own" },
   }),
-  "dispatch.confirm": rule("dispatch", { label: "완료 확인", from: ["REPORTED"], to: ["VERIFIED"], by: { shipper: "own" } }),
+  // 완료가 확인되면 바로 정산이 확정된다. 정산과 원장은 confirmAndSettle이 함께 만든다.
+  "dispatch.confirm": rule("dispatch", { label: "완료 확인", from: ["REPORTED"], to: ["SETTLED"], by: { shipper: "own" } }),
   "dispatch.flag": rule("dispatch", { label: "이상 신고", from: ["REPORTED"], to: ["NEEDS_REVIEW"], by: { shipper: "own" }, reason: "required" }),
-  "dispatch.confirmFor": rule("dispatch", { label: "대리 확인", from: ["REPORTED"], to: ["VERIFIED"], by: { admin: "any" }, reason: "required" }),
-  "dispatch.approve": rule("dispatch", { label: "정상 처리", from: ["NEEDS_REVIEW"], to: ["VERIFIED"], by: { admin: "any" }, reason: "required" }),
+  "dispatch.confirmFor": rule("dispatch", { label: "대리 확인", from: ["REPORTED"], to: ["SETTLED"], by: { admin: "any" }, reason: "required" }),
+  "dispatch.approve": rule("dispatch", { label: "정상 처리", from: ["NEEDS_REVIEW"], to: ["SETTLED"], by: { admin: "any" }, reason: "required" }),
   "dispatch.requestRework": rule("dispatch", {
     label: "보완 요청",
     from: ["NEEDS_REVIEW"],
@@ -127,7 +128,6 @@ export const RULES = {
     by: { admin: "any" },
     reason: "required",
   }),
-  "dispatch.settle": rule("dispatch", { label: "정산 확정", from: ["VERIFIED"], to: ["SETTLED"], by: { admin: "any" } }),
 
   "settlement.pay": rule("settlement", {
     label: "지급 입력",

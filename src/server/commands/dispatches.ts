@@ -53,10 +53,19 @@ export async function releaseDispatch(
   await finishIfDone(context, orderId);
 }
 
-/** 정산 확정. 정산 1건과 운송료 원장을 만들고, 남은 배차가 없으면 주문을 종료한다. */
-export async function settleDispatch(context: Context, actor: Actor, id: number): Promise<number> {
+/**
+ * 완료를 확인하고 바로 정산을 확정한다. 배출자의 확인, 관리자의 대리 확인과 정상 처리가 모두 여기를 거친다.
+ * 정산 1건과 운송료 원장을 만들고, 남은 배차가 없으면 주문을 종료한다. 주문을 먼저 잠그고 받는 쪽을 잠근다.
+ */
+export async function confirmAndSettle(
+  context: Context,
+  action: "dispatch.confirm" | "dispatch.confirmFor" | "dispatch.approve",
+  actor: Actor,
+  id: number,
+  reason: string | null,
+): Promise<number> {
   const { tx } = context;
-  const { orderId } = await transition(context, { action: "dispatch.settle", actor, id });
+  const { orderId } = await transition(context, { action, actor, id, reason });
   const [dispatch] = await tx.query<{ fare: number; driver_id: string; payee_org_id: string | null; payer: string; terms: number }>(
     `SELECT d.fare, d.driver_id, d.payee_org_id, o.shipper_org_id AS payer, g.payment_terms_days AS terms
      FROM dispatches d JOIN orders o ON o.id = d.order_id JOIN organizations g ON g.id = o.shipper_org_id WHERE d.id = $1`,

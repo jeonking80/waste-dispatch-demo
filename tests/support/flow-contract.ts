@@ -8,11 +8,12 @@ import { listNominees } from "@/server/matching";
 import { countPending, findOrder, listDispatches, listHistory, listOrders, listReports, listSettlements } from "@/server/queries";
 import { expireOrders } from "@/server/sweep";
 import { ADMIN, NORMAL, ORDER, START, driver, flowSetup, shipper } from "./flow-setup";
+import { reconcile } from "./reconcile";
 
 /** 주문 등록부터 수령 확인까지의 업무 흐름과 조회 권한. 두 DB에서 똑같이 실행한다. */
 export function flowContract(name: string, open: () => Promise<Db>, { rounds }: { rounds: number }) {
   describe(`업무 흐름: ${name}`, () => {
-    const { db, send, order, offerOf, accept, offered, statuses, state, pending, running, statusOf } = flowSetup(open);
+    const { db, send, order, offerOf, accept, offered, statuses, state, pending, running, statusOf, noticesOf } = flowSetup(open);
 
     test("주문 등록부터 정산 완료까지 한 바퀴를 돈다", async () => {
       const me = driver("01");
@@ -23,8 +24,7 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect(await db.query("SELECT DISTINCT status FROM offers WHERE order_id = $1 ORDER BY 1", [id])).toEqual([{ status: "ACCEPTED" }, { status: "CLOSED" }]);
       await send(me, "dispatch.start", { id: dispatch });
       expect(await send(me, "dispatch.report", { id: dispatch, ...NORMAL })).toBe("REPORTED");
-      await send(shipper("a"), "dispatch.confirm", { id: dispatch });
-      const settlement = (await send(ADMIN, "dispatch.settle", { id: dispatch })) as number;
+      const settlement = (await send(shipper("a"), "dispatch.confirm", { id: dispatch })) as number;
       expect(await statuses(id)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "UNPAID" });
       expect(await listSettlements(db, me)).toMatchObject([{ id: settlement, total: 250_000, paid: 0, payer: "A건설(가상)", payee: "기사 01", dueOn: "2026-12-31" }]);
       expect(await send(shipper("a"), "settlement.pay", { id: settlement, amount: 250_000 })).toBe("AWAITING_RECEIPT");
@@ -32,10 +32,36 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect(await statuses(id)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "COMPLETED" });
 
       const history = (await listHistory(db, shipper("a"), id)).map((e) => e.action);
-      expect(history).toEqual(["order.create", "offer.accept", "order.fill", "dispatch.start", "dispatch.report", "dispatch.confirm", "dispatch.settle", "order.finish", "settlement.pay", "settlement.receive"]);
+      expect(history).toEqual(["order.create", "offer.accept", "order.fill", "dispatch.start", "dispatch.report", "dispatch.confirm", "order.finish", "settlement.pay", "settlement.receive"]);
       // 기사는 자기 제안, 배차, 정산의 기록만 본다.
       expect((await listHistory(db, me, id)).map((e) => e.action)).toEqual(history.filter((a) => !a.startsWith("order.")));
       expect(await listHistory(db, driver("02"), id)).toEqual([]);
+      // 관리자가 한 일이 하나도 없고, 확정한 사람은 배출자로 남는다.
+      expect(await db.query("SELECT DISTINCT actor_role AS role FROM events WHERE order_id = $1 ORDER BY 1", [id])).toEqual([{ role: "driver" }, { role: "shipper" }, { role: "system" }]);
+      expect(await db.query("SELECT kind, amount, created_by FROM ledger_entries")).toEqual([{ kind: "FARE", amount: 250_000, created_by: "shipper-a" }]);
+      expect(await noticesOf(me)).toEqual(["새 제안이 왔습니다.", "배출자가 완료를 확인해 정산이 확정됐습니다.", "운송료가 지급됐습니다. 수령을 확인해 주세요."]);
+    });
+
+    test("배출자의 완료 확인, 이상 신고와 관리자의 대리 확인이 겹쳐도 하나만 처리하고 정산은 많아야 1건이다", async () => {
+      const outcomes = new Set<string>();
+      for (let round = 0; round < 6; round++) {
+        const me = driver(`0${round + 1}`);
+        const id = await running(me, await order());
+        await send(me, "dispatch.report", { id, ...NORMAL });
+        const all = [
+          () => send(shipper("a"), "dispatch.confirm", { id }),
+          () => send(ADMIN, "dispatch.confirmFor", { id, reason: "NO_RESPONSE" }),
+          () => send(shipper("a"), "dispatch.flag", { id, reason: "WRONG_QUANTITY" }),
+        ];
+        const results = await Promise.allSettled([...all.slice(round % 3), ...all.slice(0, round % 3)].map((act) => act()));
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        for (const r of results) if (r.status === "rejected") expect(r.reason).toMatchObject({ code: "ALREADY_HANDLED" });
+        const status = await statusOf(id);
+        outcomes.add(status);
+        expect(await db.query("SELECT count(*)::int AS n FROM settlements WHERE dispatch_id = $1", [id])).toEqual([{ n: status === "SETTLED" ? 1 : 0 }]);
+      }
+      expect(outcomes).toContain("SETTLED");
+      await reconcile(db);
     });
 
     test("조건에 맞는 기사에게만 제안하고, 모자라면 인접 권역까지 넓힌다", async () => {
@@ -78,7 +104,6 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
         await send(driver(no), "dispatch.start", target);
         await send(driver(no), "dispatch.report", { ...target, ...NORMAL });
         await send(shipper("a"), "dispatch.confirm", target);
-        await send(ADMIN, "dispatch.settle", target);
         expect((await statuses(id))!.order).toBe(i ? "DONE" : "CLOSED");
       }
     });
@@ -107,8 +132,7 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       const target = { id: await accept(member, id) };
       await send(member, "dispatch.start", target);
       await send(member, "dispatch.report", { ...target, ...NORMAL });
-      await send(shipper("a"), "dispatch.confirm", target);
-      const settlement = (await send(ADMIN, "dispatch.settle", target)) as number;
+      const settlement = (await send(shipper("a"), "dispatch.confirm", target)) as number;
       expect(await listSettlements(db, ADMIN, settlement)).toMatchObject([{ payee: "가운수(가상)", driver: "기사 08" }]);
       expect(await listSettlements(db, member)).toEqual([]);
       await send(shipper("a"), "settlement.pay", { id: settlement, amount: 250_000 });
@@ -174,9 +198,8 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       const target = { id: await accept(driver("01"), id) };
       await send(driver("01"), "dispatch.start", target);
       await send(driver("01"), "dispatch.report", { ...target, ...NORMAL });
-      await send(shipper("a"), "dispatch.confirm", target);
-      const settlement = (await send(ADMIN, "dispatch.settle", target)) as number;
-      await expect(send(ADMIN, "dispatch.settle", target)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      const settlement = (await send(shipper("a"), "dispatch.confirm", target)) as number;
+      await expect(send(shipper("a"), "dispatch.confirm", target)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
       const pay = (amount: number) => send(shipper("a"), "settlement.pay", { id: settlement, amount });
       await expect(pay(250_001)).rejects.toMatchObject({ code: "INVALID" });
       const results = await Promise.allSettled([pay(250_000), pay(250_000), pay(250_000)]);
@@ -408,14 +431,16 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       await expect(send(ADMIN, "dispatch.approve", { id })).rejects.toMatchObject({ code: "INVALID_REASON" });
       await send(ADMIN, "dispatch.approve", { id, reason: "LOCATION_ERROR" });
       for (const who of [me, shipper("a"), ADMIN]) {
-        expect(await listDispatches(db, who, orderId)).toMatchObject([{ status: "VERIFIED", lastAction: "dispatch.approve", lastReason: "LOCATION_ERROR" }]);
+        expect(await listDispatches(db, who, orderId)).toMatchObject([{ status: "SETTLED", lastAction: "dispatch.approve", lastReason: "LOCATION_ERROR" }]);
         expect(await listReports(db, who, orderId)).toMatchObject([{ round: 1, location: "AWAY", distance: 1500, normal: false }]);
       }
-      await send(ADMIN, "dispatch.settle", { id });
       expect(await statuses(orderId)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "UNPAID" });
+      expect(await db.query("SELECT actor_id, reason FROM events WHERE entity = 'dispatch' AND to_status = 'SETTLED'")).toEqual([{ actor_id: "admin-01", reason: "LOCATION_ERROR" }]);
+      expect((await noticesOf(me)).at(-1)).toBe("관리자가 정상 처리해 정산이 확정됐습니다.");
+      expect((await noticesOf(shipper("a"))).slice(-2)).toEqual(["완료 보고가 왔지만 관리자의 확인이 필요합니다.", "관리자가 완료 보고를 정상 처리해 정산이 확정됐습니다. 지급 예정일을 확인해 주세요."]);
     });
 
-    test("보완을 요청하면 기사가 다시 보고하고, 이전 보고를 남긴 채 확인 완료로 이어진다", async () => {
+    test("보완을 요청하면 기사가 다시 보고하고, 이전 보고를 남긴 채 정산 확정으로 이어진다", async () => {
       const me = driver("01");
       const orderId = await order();
       const id = await running(me, orderId);
@@ -426,7 +451,6 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       expect(await listDispatches(db, me, orderId)).toMatchObject([{ status: "REWORK", lastAction: "dispatch.requestRework", lastReason: "LOCATION_CHECK" }]);
       expect(await send(me, "dispatch.report", { id, ...NORMAL })).toBe("REPORTED");
       await send(shipper("a"), "dispatch.confirm", { id });
-      await send(ADMIN, "dispatch.settle", { id });
       expect(await statuses(orderId)).toEqual({ order: "DONE", dispatch: "SETTLED", settlement: "UNPAID" });
       // 이전 보고는 고치지 않고 차수를 더해 남긴다. 볼 수 있는 사람에게만 보인다.
       const rounds = [{ dispatchId: id, round: 1, location: "FAILED", distance: null, normal: false }, { dispatchId: id, round: 2, location: "ARRIVED", distance: 150, normal: true }];
@@ -463,9 +487,12 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
 
       await expect(send(ADMIN, "dispatch.confirmFor", { id: silent })).rejects.toMatchObject({ code: "INVALID_REASON" });
       await send(ADMIN, "dispatch.confirmFor", { id: silent, reason: "NO_RESPONSE" });
-      for (const id of [flagged, silent]) expect(await statusOf(id)).toBe("VERIFIED");
+      for (const id of [flagged, silent]) expect(await statusOf(id)).toBe("SETTLED");
       const messages = await db.query<{ message: string }>("SELECT message FROM notifications WHERE user_id = 'driver-01' ORDER BY id");
-      expect(messages.map((m) => m.message).slice(-2)).toEqual(["배출자가 이상을 신고해 관리자가 확인하고 있습니다.", "관리자가 정상으로 처리했습니다."]);
+      expect(messages.map((m) => m.message).slice(-2)).toEqual(["배출자가 이상을 신고해 관리자가 확인하고 있습니다.", "관리자가 정상 처리해 정산이 확정됐습니다."]);
+      expect((await noticesOf(driver("02"))).at(-1)).toBe("관리자가 완료를 확인해 정산이 확정됐습니다.");
+      expect((await noticesOf(shipper("a"))).at(-1)).toBe("관리자가 완료를 대신 확인해 정산이 확정됐습니다. 지급 예정일을 확인해 주세요.");
+      await reconcile(db);
     });
 
     test("회수하면 정산이 생기지 않고, 시작 시각 전이면 다른 기사에게 다시 제안한다", async () => {
@@ -476,10 +503,13 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       await revoke(revoked);
       expect(await state(id)).toEqual({ status: "OPEN", close_reason: null, remaining_count: 1 });
       expect(await pending(id)).toEqual(["02", "03", "04", "05", "06", "07", "08", "09", "10"]);
-      await expect(send(ADMIN, "dispatch.settle", { id: revoked })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      for (const action of ["dispatch.approve", "dispatch.confirmFor"] as const) {
+        await expect(send(ADMIN, action, { id: revoked, reason: action === "dispatch.approve" ? "LOCATION_ERROR" : "NO_RESPONSE" })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
+      }
+      await expect(send(shipper("a"), "dispatch.confirm", { id: revoked })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
       await expect(send(driver("01"), "dispatch.report", { id: revoked, ...NORMAL })).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
 
-      // 확인 필요와 보완 요청에서도 회수할 수 있고, 정상 보고와 확인 완료 뒤에는 할 수 없다.
+      // 확인 필요와 보완 요청에서도 회수할 수 있고, 정상 보고와 정산 확정 뒤에는 할 수 없다.
       const next = await running(driver("02"), id);
       await send(driver("02"), "dispatch.report", { id: next, ...NORMAL, evidence: [] });
       await revoke(next);
@@ -492,7 +522,6 @@ export function flowContract(name: string, open: () => Promise<Db>, { rounds }: 
       await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
       await send(shipper("a"), "dispatch.confirm", { id: last });
       await expect(revoke(last)).rejects.toMatchObject({ code: "ALREADY_HANDLED" });
-      await send(ADMIN, "dispatch.settle", { id: last });
       expect(await db.query("SELECT dispatch_id FROM settlements")).toEqual([{ dispatch_id: last }]);
       expect((await db.query<{ replaces_id: number }>("SELECT replaces_id FROM dispatches ORDER BY id")).map((d) => d.replaces_id)).toEqual([null, revoked, next, rework]);
     });

@@ -21,7 +21,6 @@ export default async function AdminHome() {
   const open = orders.filter((o) => o.status === "OPEN");
   const delayed = orders.filter((o) => o.delayed);
   const review = dispatches.filter((d) => d.status === "NEEDS_REVIEW");
-  const ready = dispatches.filter((d) => d.status === "VERIFIED").length;
   const settlements = await listSettlements(db, actor);
   const overdue = settlements.filter((s) => s.overdue);
   const disputed = settlements.filter((s) => s.disputedBy);
@@ -67,9 +66,6 @@ export default async function AdminHome() {
                 items={[...applicants.map((a) => [a.driverId, `회원 · ${a.driver}`] as const), ...accounts.map((a) => [a.reviewId!, `계좌 변경 · ${a.payee}`] as const)]}
               />
               {applicants.length + accounts.length > 0 && <Go href="/admin/members">회원 화면으로</Go>}
-            </Section>
-            <Section title="확정할 정산" count={ready}>
-              {ready > 0 && <Go href="/admin/settlements">정산 화면으로</Go>}
             </Section>
           </div>
         </div>

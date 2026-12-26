@@ -39,8 +39,7 @@ const PREPARE: Record<ScenarioId, (context: Context) => Promise<Paths>> = {
   4: async (context) => {
     const { run } = await startedRun(context);
     await act(context, "driver-01", "dispatch.report", { id: run, location: "ARRIVED", evidence: ["PHOTO", "TICKET"] });
-    await act(context, "shipper-a", "dispatch.confirm", { id: run });
-    const settlement = await act(context, "admin-01", "dispatch.settle", { id: run });
+    const settlement = await act(context, "shipper-a", "dispatch.confirm", { id: run });
     return [`/settlements/${settlement}`, `/settlements/${settlement}`, "/admin/settlements"];
   },
   5: async (context) => {

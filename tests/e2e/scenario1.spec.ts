@@ -39,8 +39,9 @@ test("시나리오 1: 주문 등록부터 수령 확인까지 세 화면이 새�
   await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 대기");
 
   await shipper.getByRole("button", { name: "완료 확인" }).click();
-  await expect(driver.getByTestId("dispatch-status")).toHaveText("확인 완료");
-  await admin.getByRole("button", { name: "정산 확정" }).click();
+  // 관리자가 누르지 않아도 바로 정산이 확정된다.
+  for (const pane of [shipper, driver]) await expect(pane.getByTestId("dispatch-status")).toHaveText("정산 확정");
+  await expect(driver.getByRole("list", { name: "진행 단계" }).getByRole("listitem")).toHaveText(["배차 확정 끝남", "운행 중 끝남", "완료 보고 끝남", "정산 확정 끝남"]);
   await expect(shipper.getByTestId("order-status")).toHaveText("종료");
   await expect(admin.getByTestId("settlement-status")).toHaveText("지급 대기");
 
@@ -55,7 +56,7 @@ test("시나리오 1: 주문 등록부터 수령 확인까지 세 화면이 새�
   for (const pane of [shipper, admin]) await expect(pane.getByTestId("settlement-status")).toHaveText("정산 완료");
 
   await shipper.getByRole("link", { name: "주문 1번 보기" }).click();
-  await expect(shipper.getByRole("region", { name: "진행 기록" }).getByRole("listitem")).toHaveCount(10);
+  await expect(shipper.getByRole("region", { name: "진행 기록" }).getByRole("listitem")).toHaveCount(9);
   for (const frame of frames) expect(await frame.evaluate(() => document.documentElement.dataset.opened)).toBe("once");
 });
 
@@ -102,8 +103,8 @@ test("다른 업체와 다른 기사의 화면은 열 수 없고, 관리자 명�
   await login("driver-11"); // 조건이 맞지 않아 제안을 받지 않은 기사
   for (const path of [`/orders/${id}`, `/orders/${id}/report`, "/orders/new"]) expect(await status(path), path).toBe(404);
 
-  expect((await command(page.request, "/api/admin/commands/dispatch.settle", { id: 1 })).status()).toBe(401);
-  for (const action of ["dispatch.settle", "order.fill", "toString"]) expect((await command(page.request, `/api/service/commands/${action}`, { id: 1 })).status(), action).toBe(404);
+  expect((await command(page.request, "/api/admin/commands/dispatch.approve", { id: 1 })).status()).toBe(401);
+  for (const action of ["dispatch.approve", "dispatch.settle", "order.fill", "toString"]) expect((await command(page.request, `/api/service/commands/${action}`, { id: 1 })).status(), action).toBe(404);
   const withoutKey = await page.request.post("/api/service/commands/dispatch.start", { data: { id: 1 } });
   expect(withoutKey.status()).toBe(422);
 });
@@ -133,6 +134,5 @@ test("기사 화면은 360px 폭에서 옆으로 넘치지 않고, 권역으로 
   for (const path of ["/", "/orders", `/orders/${id}`, `/orders/${id}/report`]) await fits(path);
   await command(page.request, "/pane/2/api/service/commands/dispatch.report", { id: 1, location: "ARRIVED", evidence: ["PHOTO", "TICKET"] });
   await command(page.request, "/pane/1/api/service/commands/dispatch.confirm", { id: 1 });
-  await command(page.request, "/pane/3/api/admin/commands/dispatch.settle", { id: 1 });
   for (const path of ["/settlements", "/settlements/1"]) await fits(path);
 });

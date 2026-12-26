@@ -62,12 +62,11 @@ export function flowSetup(open: () => Promise<Db>) {
     return id;
   };
   const statusOf = async (id: number) => (await db.query<{ status: string }>("SELECT status FROM dispatches WHERE id = $1", [id]))[0]!.status;
-  /** 정산 확정까지 마친 정산 1건을 만든다. until이 VERIFIED면 확정하지 않고 배차 번호를 돌려준다. */
-  const settled = async (who: Actor, until: "VERIFIED" | "SETTLED" = "SETTLED") => {
+  /** 배출자가 완료를 확인해 확정된 정산 1건을 만든다. until이 REPORTED면 확인하지 않고 배차 번호를 돌려준다. */
+  const settled = async (who: Actor, until: "REPORTED" | "SETTLED" = "SETTLED") => {
     const id = await running(who, await order());
     await send(who, "dispatch.report", { id, ...NORMAL });
-    await send(shipper("a"), "dispatch.confirm", { id });
-    return until === "VERIFIED" ? id : ((await send(ADMIN, "dispatch.settle", { id })) as number);
+    return until === "REPORTED" ? id : ((await send(shipper("a"), "dispatch.confirm", { id })) as number);
   };
   const settlementOf = async (id: number) => (await listSettlements(db, ADMIN, id))[0]!;
   const pay = (id: number, amount: number) => send(shipper("a"), "settlement.pay", { id, amount });

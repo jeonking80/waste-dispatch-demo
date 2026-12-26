@@ -11,7 +11,7 @@ test("관제 메뉴는 넓으면 왼쪽, 좁으면 위쪽에 놓이고, 대기 �
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/members");
   for (const name of ["관제", "주문", "검수", "정산", "회원", "기록"]) await expect(menu(page).getByRole("link", { name, exact: true })).toBeVisible();
-  await expect(menu(page).getByRole("link")).toHaveText(["관제", "주문1", "검수1", "정산3", "회원2", "기록"]);
+  await expect(menu(page).getByRole("link")).toHaveText(["관제", "주문1", "검수1", "정산2", "회원2", "기록"]);
   await expect(menu(page).getByRole("link", { name: "회원", exact: true })).toHaveAttribute("aria-current", "page");
   const box = async () => (await menu(page).boundingBox())!;
   expect((await box()).x + (await box()).width).toBeLessThanOrEqual(240);
